@@ -298,6 +298,148 @@ export function createSkyTexture(era: '2010' | '2026'): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Crunchy retro green/white MUTCD street-name blade texture for 3D intersection poles.
+ */
+export function createStreetSignTexture(roadName: string): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(192, 48);
+  ctx.fillStyle = '#0f6b3a';
+  ctx.fillRect(0, 0, 192, 48);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 184, 40);
+
+  const label = roadName.toUpperCase().slice(0, 18);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 21px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 96, 25);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Pixelated storefront fascia sign texture displaying real Joplin OSM business names.
+ */
+export function createStorefrontSignTexture(name: string, bgHex: string, textHex = '#ffffff'): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 56);
+  ctx.fillStyle = '#0a0c14';
+  ctx.fillRect(0, 0, 256, 56);
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(4, 4, 248, 48);
+  ctx.strokeStyle = '#ffbe0b';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(6, 6, 244, 44);
+
+  const label = name.toUpperCase().slice(0, 22);
+  ctx.fillStyle = textHex;
+  ctx.font = label.length > 15 ? 'bold 18px "Arial Black", sans-serif' : 'bold 23px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 128, 29);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Painted US Route 66 asphalt shield stencil for 7th St & Main St.
+ */
+export function createRoute66RoadDecalTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+
+  // Subtle faded highway stencil background
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.86)';
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.9)';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(22, 16);
+  ctx.lineTo(106, 16);
+  ctx.lineTo(106, 78);
+  ctx.quadraticCurveTo(106, 102, 64, 114);
+  ctx.quadraticCurveTo(22, 102, 22, 78);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 22px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('US', 64, 40);
+
+  ctx.fillStyle = '#ff006e';
+  ctx.font = 'bold 46px "Impact", "Arial Black", sans-serif';
+  ctx.fillText('66', 64, 78);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Quantizes an Esri World Imagery satellite tile onto a crunchy 128x128 PS1 canvas
+ * with subtle contrast & saturation boost (never inverted!).
+ */
+export function crunchSatelliteImageToTexture(img: HTMLImageElement): THREE.Texture {
+  const size = 128;
+  const [c, ctx] = makeCanvas(size, size);
+  try {
+    ctx.drawImage(img, 0, 0, size, size);
+    const id = ctx.getImageData(0, 0, size, size);
+    const data = id.data;
+    for (let i = 0; i < data.length; i += 4) {
+      let r = data[i];
+      let g = data[i + 1];
+      let b = data[i + 2];
+
+      // Slight sunny contrast + saturation boost for authentic PS1 arcade vibrancy
+      const avg = (r + g + b) / 3;
+      r = avg + (r - avg) * 1.18;
+      g = avg + (g - avg) * 1.18;
+      b = avg + (b - avg) * 1.16;
+
+      r = (r - 128) * 1.12 + 132;
+      g = (g - 128) * 1.12 + 132;
+      b = (b - 128) * 1.12 + 130;
+
+      // Clean 24-level gentle PS1 quantization (zero muddy banding)
+      data[i] = Math.max(0, Math.min(255, Math.round(r / 11) * 11));
+      data[i + 1] = Math.max(0, Math.min(255, Math.round(g / 11) * 11));
+      data[i + 2] = Math.max(0, Math.min(255, Math.round(b / 11) * 11));
+    }
+    ctx.putImageData(id, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  } catch {
+    // CORS fallback: still apply NearestFilter for crisp retro pixels
+    const tex = new THREE.Texture(img);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+}
+
 export interface Ps1MaterialPalette {
   road: THREE.MeshLambertMaterial;
   sidewalk: THREE.MeshLambertMaterial;

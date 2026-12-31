@@ -6,6 +6,7 @@ export interface OsmRoad {
   id: number;
   name: string;
   width: number;
+  isMajor: boolean;
   points: Array<{ x: number; z: number }>;
 }
 
@@ -18,6 +19,11 @@ export interface OsmBuilding {
   depth: number;
   height: number;
   rotationY: number;
+  name?: string;
+  shop?: string;
+  amenity?: string;
+  levels?: number;
+  street?: string;
 }
 
 export interface OsmPark {
@@ -26,12 +32,21 @@ export interface OsmPark {
   centerZ: number;
   width: number;
   depth: number;
+  name?: string;
 }
 
 export interface OsmWater {
   id: number;
   points: Array<{ x: number; z: number }>;
   width: number;
+}
+
+export interface OsmPoiSign {
+  id: number;
+  name: string;
+  kind: 'shop' | 'amenity';
+  x: number;
+  z: number;
 }
 
 export interface ChunkData {
@@ -43,6 +58,7 @@ export interface ChunkData {
   buildings: OsmBuilding[];
   parks: OsmPark[];
   water: OsmWater[];
+  pois: OsmPoiSign[];
 }
 
 const OVERPASS_ENDPOINTS = [
@@ -50,7 +66,7 @@ const OVERPASS_ENDPOINTS = [
   'https://overpass.kumi.systems/api/interpreter',
 ];
 
-const CACHE_PREFIX = 'soj:osm:v1:';
+const CACHE_PREFIX = 'soj:osm:v2:';
 const memoryCache = new Map<string, ChunkData>();
 const inflight = new Map<string, Promise<ChunkData | null>>();
 
@@ -70,7 +86,7 @@ export function worldToChunk(x: number, z: number): { cx: number; cz: number } {
   };
 }
 
-function getChunkBoundsWorld(cx: number, cz: number): { minX: number; maxX: number; minZ: number; maxZ: number } {
+export function getChunkBoundsWorld(cx: number, cz: number): { minX: number; maxX: number; minZ: number; maxZ: number } {
   const centerX = cx * CHUNK_SIZE_METERS;
   const centerZ = cz * CHUNK_SIZE_METERS;
   const half = CHUNK_SIZE_METERS / 2;
@@ -82,7 +98,7 @@ function getChunkBoundsWorld(cx: number, cz: number): { minX: number; maxX: numb
   };
 }
 
-function getChunkBoundsLatLng(cx: number, cz: number): { south: number; west: number; north: number; east: number } {
+export function getChunkBoundsLatLng(cx: number, cz: number): { south: number; west: number; north: number; east: number } {
   const b = getChunkBoundsWorld(cx, cz);
   const nw = worldToLatLng(b.minX, b.minZ);
   const se = worldToLatLng(b.maxX, b.maxZ);
@@ -115,14 +131,21 @@ function highwayWidth(hw: string | undefined): number {
   }
 }
 
+function isMajorHighway(hw: string | undefined, name: string | undefined): boolean {
+  if (hw === 'motorway' || hw === 'trunk' || hw === 'primary' || hw === 'secondary' || hw === 'tertiary') {
+    return true;
+  }
+  if (!name) return false;
+  return /(main st|7th st|4th st|20th st|26th st|32nd st|rangeline|maiden|schifferdecker|newman|duquesne)/i.test(name);
+}
+
 function isPointInRange(p: { x: number; z: number }, b: { minX: number; maxX: number; minZ: number; maxZ: number }, pad = 120): boolean {
   return p.x >= b.minX - pad && p.x <= b.maxX + pad && p.z >= b.minZ - pad && p.z <= b.maxZ + pad;
 }
 
 /**
- * Generates an instant, rich Joplin Missouri street grid fallback matching real key
- * corridors (Main St, Rangeline, 4th/7th/20th/26th/32nd St, Maiden Ln, Schifferdecker,
- * Newman Rd, Shoal Creek) so the 3D city loads instantly even offline or rate-limited.
+ * Generates an instant built-in Joplin street grid fallback matching real named
+ * corridors & landmarks so the city loads immediately while Overpass streams real OSM data.
  */
 export function buildFallbackChunk(cx: number, cz: number): ChunkData {
   const key = chunkKey(cx, cz);
@@ -131,6 +154,7 @@ export function buildFallbackChunk(cx: number, cz: number): ChunkData {
   const buildings: OsmBuilding[] = [];
   const parks: OsmPark[] = [];
   const water: OsmWater[] = [];
+  const pois: OsmPoiSign[] = [];
 
   const majorNS: Array<{ name: string; lng: number; width: number }> = [
     { name: 'Schifferdecker Ave', lng: -94.5444, width: 11.5 },
@@ -147,36 +171,12 @@ export function buildFallbackChunk(cx: number, cz: number): ChunkData {
     { name: '20th St', lat: 37.0714, width: 12.0 },
     { name: '26th St', lat: 37.0642, width: 11.5 },
     { name: '32nd St', lat: 37.0566, width: 13.5 },
-    { name: 'Shoal Creek Rd', lat: 37.0378, width: 10.0 },
+    { name: 'Shoal Creek Dr', lat: 37.0378, width: 10.0 },
   ];
 
   let rid = 1;
-  // Local grid spacing every ~100m
   const startX = Math.floor(wb.minX / 100) * 100;
   const startZ = Math.floor(wb.minZ / 100) * 100;
-
-  for (let gx = startX; gx <= wb.maxX; gx += 100) {
-    roads.push({
-      id: rid++,
-      name: Math.abs(gx) < 50 ? 'Main St' : gx > 2500 ? 'Rangeline Corridor' : `${Math.round(Math.abs(gx / 100))}th Ave`,
-      width: Math.abs(gx) < 50 ? 13 : 8.2,
-      points: [
-        { x: gx, z: wb.minZ - 20 },
-        { x: gx, z: wb.maxZ + 20 },
-      ],
-    });
-  }
-  for (let gz = startZ; gz <= wb.maxZ; gz += 100) {
-    roads.push({
-      id: rid++,
-      name: Math.abs(gz) < 50 ? '4th St' : gz > 140 && gz < 260 ? '7th St' : `${4 + Math.round(gz / 75)}th St`,
-      width: Math.abs(gz) < 50 ? 11.5 : 8.2,
-      points: [
-        { x: wb.minX - 20, z: gz },
-        { x: wb.maxX + 20, z: gz },
-      ],
-    });
-  }
 
   // Real major named Joplin arterials clipped into this chunk
   for (const r of majorNS) {
@@ -186,6 +186,7 @@ export function buildFallbackChunk(cx: number, cz: number): ChunkData {
         id: rid++,
         name: r.name,
         width: r.width,
+        isMajor: true,
         points: [
           { x: p.x, z: wb.minZ - 25 },
           { x: p.x, z: wb.maxZ + 25 },
@@ -200,6 +201,7 @@ export function buildFallbackChunk(cx: number, cz: number): ChunkData {
         id: rid++,
         name: r.name,
         width: r.width,
+        isMajor: true,
         points: [
           { x: wb.minX - 25, z: p.z },
           { x: wb.maxX + 25, z: p.z },
@@ -208,7 +210,6 @@ export function buildFallbackChunk(cx: number, cz: number): ChunkData {
     }
   }
 
-  // Populate low-poly city blocks between grid roads
   let bid = 1;
   const nearDowntown = Math.hypot(cx, cz) <= 1.2;
   const rangelineX = latLngToWorld(37.0806, -94.4773).x;
@@ -216,105 +217,82 @@ export function buildFallbackChunk(cx: number, cz: number): ChunkData {
   const schifferdecker = latLngToWorld(37.0897, -94.5444);
   const grandFalls = latLngToWorld(37.0378, -94.5425);
 
+  const downtownNames = ['Main St Mercantile', 'Route 66 Diner', 'Joplin Depot', 'Pearl Bros', '4th St Arcade', 'Bookhouse Cinema'];
+  const commercialNames = ['Northpark Plaza', 'Rangeline Market', 'Route 66 Auto', 'Joplin Grill', 'Midwest Outfitters', 'Neon Bowling'];
+
   for (let gx = startX; gx < wb.maxX; gx += 100) {
     for (let gz = startZ; gz < wb.maxZ; gz += 100) {
       const bx = gx + 50;
       const bz = gz + 50;
       if (!isPointInRange({ x: bx, z: bz }, wb, -10)) continue;
 
-      // Leave parks open for Cunningham, Schifferdecker, Grand Falls
-      if (Math.hypot(bx - cunningham.x, bz - cunningham.z) < 170) {
-        parks.push({ id: bid++, centerX: bx, centerZ: bz, width: 82, depth: 82 });
+      if (Math.hypot(bx - cunningham.x, bz - cunningham.z) < 155) {
+        parks.push({ id: bid++, centerX: bx, centerZ: bz, width: 76, depth: 76, name: 'Cunningham Park' });
         continue;
       }
-      if (Math.hypot(bx - schifferdecker.x, bz - schifferdecker.z) < 200) {
-        parks.push({ id: bid++, centerX: bx, centerZ: bz, width: 82, depth: 82 });
+      if (Math.hypot(bx - schifferdecker.x, bz - schifferdecker.z) < 185) {
+        parks.push({ id: bid++, centerX: bx, centerZ: bz, width: 76, depth: 76, name: 'Schifferdecker Park' });
         continue;
       }
-      if (Math.hypot(bx - grandFalls.x, bz - grandFalls.z) < 190) {
-        parks.push({ id: bid++, centerX: bx, centerZ: bz, width: 84, depth: 84 });
+      if (Math.hypot(bx - grandFalls.x, bz - grandFalls.z) < 175) {
         continue;
       }
 
       const h = hash2(bx * 0.013, bz * 0.017);
-      if (h < 0.14) {
-        parks.push({ id: bid++, centerX: bx, centerZ: bz, width: 78, depth: 78 });
-        continue;
-      }
-
       const isRangeline = Math.abs(bx - rangelineX) < 340;
       const kind: OsmBuilding['kind'] = nearDowntown ? 'downtown' : isRangeline ? 'commercial' : 'house';
 
-      if (kind === 'downtown') {
-        for (let sx = -1; sx <= 1; sx += 2) {
-          const ox = bx + sx * 20;
-          const bDepth = 26 + hash2(ox, bz) * 26;
-          const bWidth = 24 + hash2(bz, ox) * 14;
-          const bHeight = 9 + hash2(ox + 7, bz - 5) * 16;
-          buildings.push({
-            id: bid++,
-            kind,
-            centerX: ox,
-            centerZ: bz + (hash2(ox, bz + 3) - 0.5) * 14,
-            width: bWidth,
-            depth: bDepth,
-            height: bHeight,
-            rotationY: 0,
-          });
-        }
-      } else if (kind === 'commercial') {
+      if (kind === 'downtown' && h > 0.25) {
+        const bHeight = 9 + hash2(bx + 7, bz - 5) * 14;
         buildings.push({
           id: bid++,
           kind,
           centerX: bx,
           centerZ: bz,
-          width: 44 + h * 18,
-          depth: 22 + hash2(bx, bz) * 14,
-          height: 6.5 + hash2(bz, bx) * 5.5,
+          width: 30,
+          depth: 28,
+          height: bHeight,
           rotationY: 0,
+          levels: Math.round(bHeight / 3.5),
+          name: h > 0.62 ? downtownNames[bid % downtownNames.length] : undefined,
         });
-      } else {
-        for (let sx = -1; sx <= 1; sx += 2) {
-          for (let sz = -1; sz <= 1; sz += 2) {
-            const ox = bx + sx * 19;
-            const oz = bz + sz * 19;
-            buildings.push({
-              id: bid++,
-              kind: 'house',
-              centerX: ox,
-              centerZ: oz,
-              width: 11 + hash2(ox, oz) * 5,
-              depth: 10 + hash2(oz, ox) * 5,
-              height: 4.5 + hash2(ox + 3, oz + 9) * 3.2,
-              rotationY: 0,
-            });
-          }
-        }
+      } else if (kind === 'commercial' && h > 0.35) {
+        buildings.push({
+          id: bid++,
+          kind,
+          centerX: bx,
+          centerZ: bz,
+          width: 44,
+          depth: 22,
+          height: 6.5,
+          rotationY: 0,
+          levels: 1,
+          name: h > 0.6 ? commercialNames[bid % commercialNames.length] : undefined,
+        });
+      } else if (kind === 'house' && h > 0.45) {
+        buildings.push({
+          id: bid++,
+          kind: 'house',
+          centerX: bx,
+          centerZ: bz,
+          width: 13,
+          depth: 11,
+          height: 4.8,
+          rotationY: 0,
+          levels: 1,
+        });
       }
     }
   }
 
-  // Shoal Creek / Grand Falls water channel near south Joplin
-  if (grandFalls.z >= wb.minZ - 120 && grandFalls.z <= wb.maxZ + 120) {
-    water.push({
-      id: 9001,
-      width: 46,
-      points: [
-        { x: wb.minX - 60, z: grandFalls.z + 24 },
-        { x: grandFalls.x - 90, z: grandFalls.z + 10 },
-        { x: grandFalls.x, z: grandFalls.z + 6 },
-        { x: grandFalls.x + 110, z: grandFalls.z - 8 },
-        { x: wb.maxX + 60, z: grandFalls.z - 22 },
-      ],
-    });
-  }
-
-  return { key, cx, cz, source: 'fallback', roads, buildings, parks, water };
+  return { key, cx, cz, source: 'fallback', roads, buildings, parks, water, pois };
 }
 
 interface OverpassElement {
-  type: 'way';
+  type: 'way' | 'node';
   id: number;
+  lat?: number;
+  lon?: number;
   tags?: Record<string, string>;
   geometry?: Array<{ lat: number; lon: number }>;
 }
@@ -326,19 +304,40 @@ function parseOverpassChunk(cx: number, cz: number, elements: OverpassElement[])
   const buildings: OsmBuilding[] = [];
   const parks: OsmPark[] = [];
   const water: OsmWater[] = [];
+  const pois: OsmPoiSign[] = [];
 
   const rangelineX = latLngToWorld(37.0806, -94.4773).x;
 
   for (const el of elements) {
-    if (el.type !== 'way' || !el.geometry || el.geometry.length < 2) continue;
     const tags = el.tags ?? {};
+
+    // Named shop/amenity POI nodes for real Joplin business signs!
+    if (el.type === 'node' && typeof el.lat === 'number' && typeof el.lon === 'number' && tags.name) {
+      if (tags.shop || tags.amenity) {
+        const pt = latLngToWorld(el.lat, el.lon);
+        if (isPointInRange(pt, wb, 10)) {
+          pois.push({
+            id: el.id,
+            name: tags.name,
+            kind: tags.shop ? 'shop' : 'amenity',
+            x: pt.x,
+            z: pt.z,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (el.type !== 'way' || !el.geometry || el.geometry.length < 2) continue;
     const pts = el.geometry.map((g) => latLngToWorld(g.lat, g.lon));
 
     if (tags.highway) {
+      const roadName = tags.name ?? tags.ref ?? '';
       roads.push({
         id: el.id,
-        name: tags.name ?? tags.ref ?? 'Joplin St',
+        name: roadName || 'Joplin St',
         width: highwayWidth(tags.highway),
+        isMajor: isMajorHighway(tags.highway, roadName),
         points: pts,
       });
       continue;
@@ -347,13 +346,12 @@ function parseOverpassChunk(cx: number, cz: number, elements: OverpassElement[])
     if (tags.waterway || tags.natural === 'water') {
       water.push({
         id: el.id,
-        width: tags.waterway === 'river' ? 28 : tags.waterway === 'stream' ? 12 : 26,
+        width: tags.waterway === 'river' ? 24 : tags.waterway === 'stream' ? 10 : 20,
         points: pts,
       });
       continue;
     }
 
-    // Bounding box for buildings / parks
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
@@ -366,40 +364,45 @@ function parseOverpassChunk(cx: number, cz: number, elements: OverpassElement[])
     }
     const centerX = (minX + maxX) * 0.5;
     const centerZ = (minZ + maxZ) * 0.5;
-    const width = Math.max(4, Math.min(90, maxX - minX));
-    const depth = Math.max(4, Math.min(90, maxZ - minZ));
+    const width = Math.max(4, Math.min(92, maxX - minX));
+    const depth = Math.max(4, Math.min(92, maxZ - minZ));
 
-    if (!isPointInRange({ x: centerX, z: centerZ }, wb, 40)) continue;
+    if (!isPointInRange({ x: centerX, z: centerZ }, wb, 35)) continue;
 
-    if (tags.leisure === 'park' || tags.landuse === 'grass' || tags.landuse === 'recreation_ground') {
-      parks.push({ id: el.id, centerX, centerZ, width, depth });
+    if (tags.leisure === 'park') {
+      parks.push({ id: el.id, centerX, centerZ, width, depth, name: tags.name });
       continue;
     }
 
     if (tags.building) {
-      const levels = Number(tags['building:levels']);
+      const levelsNum = Number(tags['building:levels']);
       const parsedHeight = Number(tags.height);
       const isDowntown = Math.hypot(centerX, centerZ) < 620;
       const isCommercial =
         tags.building === 'commercial' ||
         tags.building === 'retail' ||
-        Math.abs(centerX - rangelineX) < 380;
+        Boolean(tags.shop) ||
+        Boolean(tags.amenity) ||
+        Math.abs(centerX - rangelineX) < 420;
 
-      let height = 5.5 + hash2(el.id, centerX) * 3.5;
-      if (Number.isFinite(parsedHeight) && parsedHeight >= 3 && parsedHeight <= 55) {
+      let levels = Number.isFinite(levelsNum) && levelsNum >= 1 && levelsNum <= 14 ? Math.round(levelsNum) : undefined;
+      let height = 5.0 + hash2(el.id, centerX) * 2.4;
+
+      if (Number.isFinite(parsedHeight) && parsedHeight >= 3 && parsedHeight <= 56) {
         height = parsedHeight;
-      } else if (Number.isFinite(levels) && levels >= 1 && levels <= 14) {
-        height = levels * 3.6;
+        if (!levels) levels = Math.max(1, Math.round(height / 3.5));
+      } else if (levels !== undefined) {
+        height = levels * 3.6 + 0.8;
       } else if (isDowntown) {
-        height = 9 + hash2(el.id, centerZ) * 14;
+        levels = 2 + (Math.abs(el.id) % 3); // 2-4 story historic brick storefronts!
+        height = levels * 3.8 + 0.8;
       } else if (isCommercial) {
-        height = 6.5 + hash2(el.id, centerX) * 4.5;
+        levels = 1;
+        height = 5.8 + hash2(el.id, centerX) * 2.8;
+      } else {
+        levels = 1;
+        height = 4.4 + hash2(el.id, centerZ) * 2.0;
       }
-
-      // Compute primary edge orientation for crisp rotated box
-      const p0 = pts[0];
-      const p1 = pts[1];
-      const rot = Math.atan2(p1.x - p0.x, p1.z - p0.z);
 
       buildings.push({
         id: el.id,
@@ -409,7 +412,12 @@ function parseOverpassChunk(cx: number, cz: number, elements: OverpassElement[])
         width: Math.max(5, width),
         depth: Math.max(5, depth),
         height,
-        rotationY: Number.isFinite(rot) ? rot * 0.0 : 0, // AABB axis-aligned prevents messy skewed overlaps
+        rotationY: 0,
+        name: tags.name,
+        shop: tags.shop,
+        amenity: tags.amenity,
+        levels,
+        street: tags['addr:street'],
       });
     }
   }
@@ -423,6 +431,7 @@ function parseOverpassChunk(cx: number, cz: number, elements: OverpassElement[])
     buildings: buildings.length > 0 ? buildings : buildFallbackChunk(cx, cz).buildings,
     parks,
     water,
+    pois,
   };
 }
 
@@ -448,8 +457,8 @@ export function getCachedOrFallbackChunk(cx: number, cz: number): ChunkData {
 }
 
 /**
- * Fetches real OpenStreetMap roads, buildings, parks, and waterways for a Joplin chunk
- * via public Overpass API, caching results in memory + localStorage.
+ * Fetches real OpenStreetMap roads, buildings (with name/shop/amenity/levels/addr:street),
+ * named POI nodes, parks, and waterways for a Joplin chunk via public Overpass API.
  */
 export function fetchOsmChunkAsync(cx: number, cz: number): Promise<ChunkData | null> {
   const key = chunkKey(cx, cz);
@@ -461,13 +470,14 @@ export function fetchOsmChunkAsync(cx: number, cz: number): Promise<ChunkData | 
   if (pending) return pending;
 
   const b = getChunkBoundsLatLng(cx, cz);
-  const query = `[out:json][timeout:10];(way["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|service"](${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)});way["building"](${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)});way["leisure"="park"](${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)});way["waterway"~"river|stream"](${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)}););out geom;`;
+  const bbox = `${b.south.toFixed(5)},${b.west.toFixed(5)},${b.north.toFixed(5)},${b.east.toFixed(5)}`;
+  const query = `[out:json][timeout:12];(way["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified|service"](${bbox});way["building"](${bbox});way["leisure"="park"](${bbox});way["waterway"~"river|stream"](${bbox});node["shop"]["name"](${bbox});node["amenity"]["name"](${bbox}););out geom;`;
 
   const promise = (async (): Promise<ChunkData | null> => {
     for (const endpoint of OVERPASS_ENDPOINTS) {
       try {
         const controller = new AbortController();
-        const timer = window.setTimeout(() => controller.abort(), 9000);
+        const timer = window.setTimeout(() => controller.abort(), 11000);
         const res = await fetch(endpoint, {
           method: 'POST',
           body: `data=${encodeURIComponent(query)}`,
@@ -482,7 +492,6 @@ export function fetchOsmChunkAsync(cx: number, cz: number): Promise<ChunkData | 
         const chunk = parseOverpassChunk(cx, cz, json.elements);
         memoryCache.set(key, chunk);
         try {
-          // Keep storage lightweight — store up to ~20 chunks
           window.localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(chunk));
         } catch {
           // Quota full — memory cache still holds it.
@@ -526,6 +535,43 @@ export function findNearestRoadName(x: number, z: number, chunks: Iterable<Chunk
     }
   }
   return bestName;
+}
+
+export function findMajorIntersections(roads: OsmRoad[]): Array<{ x: number; z: number; roadA: string; roadB: string }> {
+  const major = roads.filter((r) => r.isMajor && r.name && r.name !== 'Joplin St');
+  const results: Array<{ x: number; z: number; roadA: string; roadB: string }> = [];
+  const seenKey = new Set<string>();
+
+  for (let i = 0; i < major.length; i++) {
+    const rA = major[i];
+    for (let j = i + 1; j < major.length; j++) {
+      const rB = major[j];
+      if (rA.name === rB.name) continue;
+      const pairKey = [rA.name, rB.name].sort().join('|');
+      if (seenKey.has(pairKey)) continue;
+
+      outer: for (let ai = 0; ai < rA.points.length - 1; ai++) {
+        const a1 = rA.points[ai];
+        const a2 = rA.points[ai + 1];
+        for (let bi = 0; bi < rB.points.length - 1; bi++) {
+          const b1 = rB.points[bi];
+          const b2 = rB.points[bi + 1];
+          const denom = (a1.x - a2.x) * (b1.z - b2.z) - (a1.z - a2.z) * (b1.x - b2.x);
+          if (Math.abs(denom) < 0.01) continue;
+          const t = ((a1.x - b1.x) * (b1.z - b2.z) - (a1.z - b1.z) * (b1.x - b2.x)) / denom;
+          const u = -((a1.x - a2.x) * (a1.z - b1.z) - (a1.z - a2.z) * (a1.x - b1.x)) / denom;
+          if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+            const ix = a1.x + t * (a2.x - a1.x);
+            const iz = a1.z + t * (a2.z - a1.z);
+            results.push({ x: ix, z: iz, roadA: rA.name, roadB: rB.name });
+            seenKey.add(pairKey);
+            break outer;
+          }
+        }
+      }
+    }
+  }
+  return results.slice(0, 12);
 }
 
 export function getLatLngForDebug(x: number, z: number): LatLngLiteral {

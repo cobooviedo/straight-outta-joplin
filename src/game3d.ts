@@ -4,8 +4,10 @@ import { getJoplinWorldBounds, latLngToWorld, metersToMiles, normalizeHeading, w
 import {
   chunkKey,
   fetchOsmChunkAsync,
+  findMajorIntersections,
   findNearestRoadName,
   getCachedOrFallbackChunk,
+  getChunkBoundsLatLng,
   worldToChunk,
   type ChunkData,
 } from './osmWorldData';
@@ -18,9 +20,13 @@ import {
   createGroundTexture,
   createMuralTexture,
   createRoadTexture,
+  createRoute66RoadDecalTexture,
   createSidewalkTexture,
   createSkyTexture,
+  createStorefrontSignTexture,
+  createStreetSignTexture,
   createWaterTexture,
+  crunchSatelliteImageToTexture,
 } from './ps1Materials';
 import type { CameraMode, EraMode, RenderQualityMode, TraversalModeId, WorldHudState } from './types';
 
@@ -86,6 +92,15 @@ export class Joplin3DGameEngine {
   private readonly roofDarkMat: THREE.MeshLambertMaterial;
   private readonly roofRedMat: THREE.MeshLambertMaterial;
   private readonly rockMat: THREE.MeshLambertMaterial;
+  private readonly poleMat: THREE.MeshLambertMaterial;
+  private readonly awningMats: THREE.MeshLambertMaterial[];
+  private readonly route66DecalMat: THREE.MeshBasicMaterial;
+  private readonly gableRoofGeo: THREE.BufferGeometry;
+  private readonly satTileMatCache = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly satTilesRoot = new THREE.Group();
+  private readonly loadedSatTileKeys = new Set<string>();
+  private readonly signTexCache = new Map<string, THREE.CanvasTexture>();
+  private readonly streetSignTexCache = new Map<string, THREE.CanvasTexture>();
 
   // Chunk streaming
   private readonly chunks = new Map<string, ActiveChunk>();
@@ -171,11 +186,11 @@ export class Joplin3DGameEngine {
     this.skyTex2010 = createSkyTexture('2010');
     this.skyTex2026 = createSkyTexture('2026');
 
-    this.roadMat = new THREE.MeshLambertMaterial({ map: this.roadTex });
+    this.roadMat = new THREE.MeshLambertMaterial({ map: this.roadTex, transparent: true, opacity: 0.56 });
     this.sidewalkMat = new THREE.MeshLambertMaterial({ map: this.sidewalkTex });
     this.groundMat = new THREE.MeshLambertMaterial({ map: this.groundTex2026 });
-    this.grassMat = new THREE.MeshLambertMaterial({ map: this.grassTex2026 });
-    this.waterMat = new THREE.MeshLambertMaterial({ map: this.waterTex, transparent: true, opacity: 0.92 });
+    this.grassMat = new THREE.MeshLambertMaterial({ map: this.grassTex2026, transparent: true, opacity: 0.36 });
+    this.waterMat = new THREE.MeshLambertMaterial({ map: this.waterTex, transparent: true, opacity: 0.88 });
 
     this.downtownMats = [
       new THREE.MeshLambertMaterial({ map: createBrickFacadeTexture('#b4533c', '#f5e6c8', '#fde68a') }),
@@ -208,6 +223,19 @@ export class Joplin3DGameEngine {
     this.roofDarkMat = new THREE.MeshLambertMaterial({ color: 0x334155, flatShading: true });
     this.roofRedMat = new THREE.MeshLambertMaterial({ color: 0x8b3a2e, flatShading: true });
     this.rockMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8, flatShading: true });
+    this.poleMat = new THREE.MeshLambertMaterial({ color: 0xcbd5e1, flatShading: true });
+    this.awningMats = [
+      new THREE.MeshLambertMaterial({ color: 0xff006e, flatShading: true }),
+      new THREE.MeshLambertMaterial({ color: 0x00bbf9, flatShading: true }),
+      new THREE.MeshLambertMaterial({ color: 0xffbe0b, flatShading: true }),
+      new THREE.MeshLambertMaterial({ color: 0x38b000, flatShading: true }),
+    ];
+    this.route66DecalMat = new THREE.MeshBasicMaterial({
+      map: createRoute66RoadDecalTexture(),
+      transparent: true,
+      depthWrite: false,
+    });
+    this.gableRoofGeo = this.createGableRoofGeometry();
 
     // Subtle authentic PS1 vertex snapping on world materials (clean, never distorts UI or sky)
     for (const m of [...this.downtownMats, ...this.commercialMats, ...this.houseMats2010, ...this.houseMats2026]) {
@@ -227,11 +255,12 @@ export class Joplin3DGameEngine {
     this.cloudsGroup = this.buildChunkyClouds();
     this.scene.add(this.cloudsGroup);
 
-    // Wide flat Joplin ground plane follows player smoothly
+    // Wide fallback ground plane + real pixelated Esri satellite tile layer
     this.groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(4800, 4800), this.groundMat);
     this.groundMesh.rotation.x = -Math.PI / 2;
     this.groundMesh.position.y = 0;
     this.scene.add(this.groundMesh);
+    this.scene.add(this.satTilesRoot);
 
     // Landmarks + chunks
     this.scene.add(this.chunksRoot);
@@ -272,6 +301,110 @@ export class Joplin3DGameEngine {
       this.draggingLook = false;
     });
     window.addEventListener('resize', () => this.updateRenderResolution());
+  }
+
+  private createGableRoofGeometry(): THREE.BufferGeometry {
+    // Unit pitched gable roof centered on X/Z with base at y=0, ridge along X from -0.5..0.5 at y=1
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.54, 0);
+    shape.lineTo(0.54, 0);
+    shape.lineTo(0, 1);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 1.06, bevelEnabled: false });
+    geo.translate(0, 0, -0.53);
+    geo.rotateY(Math.PI / 2);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  private getSignTexture(label: string, bgHex: string): THREE.CanvasTexture {
+    const key = `${bgHex}:${label.toUpperCase()}`;
+    const cached = this.signTexCache.get(key);
+    if (cached) return cached;
+    const tex = createStorefrontSignTexture(label, bgHex);
+    this.signTexCache.set(key, tex);
+    return tex;
+  }
+
+  private getStreetSignTexture(roadName: string): THREE.CanvasTexture {
+    const key = roadName.toUpperCase();
+    const cached = this.streetSignTexCache.get(key);
+    if (cached) return cached;
+    const tex = createStreetSignTexture(roadName);
+    this.streetSignTexCache.set(key, tex);
+    return tex;
+  }
+
+  private buildStreetSignPole(x: number, z: number, roadA: string, roadB: string): THREE.Group {
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 4.4, 6), this.poleMat);
+    pole.position.y = 2.2;
+    g.add(pole);
+
+    const bladeGeo = new THREE.BoxGeometry(3.2, 0.65, 0.12);
+    const bladeAMat = new THREE.MeshBasicMaterial({ map: this.getStreetSignTexture(roadA) });
+    const bladeA = new THREE.Mesh(bladeGeo, bladeAMat);
+    bladeA.position.y = 4.25;
+    const bladeBMat = new THREE.MeshBasicMaterial({ map: this.getStreetSignTexture(roadB) });
+    const bladeB = new THREE.Mesh(bladeGeo, bladeBMat);
+    bladeB.position.y = 3.62;
+    bladeB.rotation.y = Math.PI / 2;
+    g.add(bladeA, bladeB);
+    return g;
+  }
+
+  private streamSatelliteTilesForChunk(cx: number, cz: number): void {
+    const z = 16;
+    const n = 2 ** z;
+    const b = getChunkBoundsLatLng(cx, cz);
+
+    const lngToTx = (lng: number): number => Math.floor(((lng + 180) / 360) * n);
+    const latToTy = (lat: number): number => {
+      const rad = (lat * Math.PI) / 180;
+      return Math.floor(((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n);
+    };
+    const txToLng = (tx: number): number => (tx / n) * 360 - 180;
+    const tyToLat = (ty: number): number => (Math.atan(Math.sinh(Math.PI * (1 - (2 * ty) / n))) * 180) / Math.PI;
+
+    const minTx = lngToTx(b.west);
+    const maxTx = lngToTx(b.east);
+    const minTy = latToTy(b.north);
+    const maxTy = latToTy(b.south);
+
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        const key = `${z}/${ty}/${tx}`;
+        if (this.loadedSatTileKeys.has(key)) continue;
+        this.loadedSatTileKeys.add(key);
+
+        const nw = latLngToWorld(tyToLat(ty), txToLng(tx));
+        const se = latLngToWorld(tyToLat(ty + 1), txToLng(tx + 1));
+        const width = Math.abs(se.x - nw.x);
+        const depth = Math.abs(se.z - nw.z);
+        const centerX = (nw.x + se.x) * 0.5;
+        const centerZ = (nw.z + se.z) * 0.5;
+
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.onload = () => {
+          const tex = crunchSatelliteImageToTexture(img);
+          const mat = new THREE.MeshBasicMaterial({
+            map: tex,
+            color: this.era === '2010' ? 0xf3d49b : 0xffffff,
+          });
+          this.satTileMatCache.set(key, mat);
+          const tileMesh = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.6, depth + 0.6), mat);
+          tileMesh.rotation.x = -Math.PI / 2;
+          tileMesh.position.set(centerX, 0.025, centerZ);
+          this.satTilesRoot.add(tileMesh);
+        };
+        img.onerror = () => {
+          // Graceful fallback: procedural ground stays visible underneath!
+        };
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${tx}`;
+      }
+    }
   }
 
   private buildChunkyClouds(): THREE.Group {
@@ -495,8 +628,10 @@ export class Joplin3DGameEngine {
       }
     }
 
-    // Extruded OSM / Joplin roads with painted yellow dashed centers
+    // Extruded OSM / Joplin roads (semi-blended so real Esri lanes & parking lots show through!)
+    const route66DecalSpots = new Set<string>();
     for (const road of data.roads) {
+      const isRoute66 = /(main st|7th st|route 66)/i.test(road.name);
       for (let i = 0; i < road.points.length - 1; i++) {
         const a = road.points[i];
         const b = road.points[i + 1];
@@ -505,7 +640,7 @@ export class Joplin3DGameEngine {
         const len = Math.hypot(dx, dz);
         if (len < 1.5) continue;
 
-        const geo = new THREE.PlaneGeometry(road.width, len + road.width * 0.45);
+        const geo = new THREE.PlaneGeometry(road.width, len + road.width * 0.42);
         const uvs = geo.attributes.uv;
         const rep = Math.max(1, len / 14);
         for (let k = 0; k < uvs.count; k++) {
@@ -514,13 +649,37 @@ export class Joplin3DGameEngine {
         const mesh = new THREE.Mesh(geo, this.roadMat);
         mesh.rotation.x = -Math.PI / 2;
         mesh.rotation.z = Math.atan2(dx, dz);
-        mesh.position.set((a.x + b.x) * 0.5, 0.08 + (road.width > 12 ? 0.02 : 0), (a.z + b.z) * 0.5);
+        mesh.position.set((a.x + b.x) * 0.5, 0.06 + (road.width > 12 ? 0.015 : 0), (a.z + b.z) * 0.5);
         group.add(mesh);
+
+        // Paint Route 66 shields directly onto asphalt along 7th St & Main St!
+        if (isRoute66 && len > 28) {
+          const mx = (a.x + b.x) * 0.5;
+          const mz = (a.z + b.z) * 0.5;
+          const bucket = `${Math.round(mx / 110)},${Math.round(mz / 110)}`;
+          if (!route66DecalSpots.has(bucket)) {
+            route66DecalSpots.add(bucket);
+            const shield = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 6.8), this.route66DecalMat);
+            shield.rotation.x = -Math.PI / 2;
+            shield.rotation.z = Math.atan2(dx, dz);
+            shield.position.set(mx, 0.115, mz);
+            group.add(shield);
+          }
+        }
       }
     }
 
-    // Low-poly buildings
+    // 3D green/white street-name poles at major intersecting OSM roads
+    const intersections = findMajorIntersections(data.roads);
+    for (const inter of intersections) {
+      group.add(this.buildStreetSignPole(inter.x + 8.5, inter.z + 8.5, inter.roadA, inter.roadB));
+    }
+
+    // Low-poly buildings with distinct Joplin neighborhood architecture & real OSM signs
     const houseSet = this.era === '2010' ? this.houseMats2010 : this.houseMats2026;
+    const signAccentPalette = ['#ff006e', '#0077b6', '#8338ec', '#fb5607', '#1d3557', '#0f766e'];
+    let signsBuilt = 0;
+
     for (const b of data.buildings) {
       // Keep landmark plazas clear
       if (Math.hypot(b.centerX, b.centerZ) < 28) continue;
@@ -539,13 +698,55 @@ export class Joplin3DGameEngine {
       group.add(mesh);
 
       if (b.kind === 'house') {
-        const roof = new THREE.Mesh(
-          new THREE.ConeGeometry(Math.max(b.width, b.depth) * 0.72, 2.8, 4),
-          b.id % 3 === 0 ? this.roofRedMat : this.roofDarkMat,
-        );
-        roof.rotation.y = Math.PI / 4;
-        roof.position.set(b.centerX, b.height + 1.4, b.centerZ);
+        // True low-poly pitched gabled roof instead of flat box / pyramid!
+        const roof = new THREE.Mesh(this.gableRoofGeo, b.id % 3 === 0 ? this.roofRedMat : this.roofDarkMat);
+        roof.scale.set(b.width, 2.5, b.depth);
+        if (b.depth > b.width) {
+          roof.rotation.y = Math.PI / 2;
+          roof.scale.set(b.depth, 2.5, b.width);
+        }
+        roof.position.set(b.centerX, b.height, b.centerZ);
         group.add(roof);
+      } else if (b.kind === 'downtown') {
+        // Historic rooftop cornice + projecting storefront awning
+        const cornice = new THREE.Mesh(
+          new THREE.BoxGeometry(b.width + 0.9, 0.85, b.depth + 0.9),
+          this.roofDarkMat,
+        );
+        cornice.position.set(b.centerX, b.height + 0.35, b.centerZ);
+        group.add(cornice);
+
+        const awning = new THREE.Mesh(
+          new THREE.BoxGeometry(b.width * 0.86, 0.45, 2.1),
+          this.awningMats[Math.abs(b.id) % this.awningMats.length],
+        );
+        awning.position.set(b.centerX, 3.6, b.centerZ + b.depth * 0.5 + 0.9);
+        group.add(awning);
+      } else if (b.kind === 'commercial') {
+        // Glowing retro neon fascia strip along Rangeline commercial plazas
+        const neonColor = signAccentPalette[Math.abs(b.id) % signAccentPalette.length];
+        const fascia = new THREE.Mesh(
+          new THREE.BoxGeometry(b.width + 0.5, 0.75, 0.45),
+          new THREE.MeshBasicMaterial({ color: neonColor }),
+        );
+        fascia.position.set(b.centerX, b.height - 0.6, b.centerZ + b.depth * 0.5 + 0.24);
+        group.add(fascia);
+      }
+
+      // Mount real pixelated OSM business storefront sign on front face!
+      if (b.name && signsBuilt < 28) {
+        signsBuilt++;
+        const bgHex = signAccentPalette[Math.abs(b.id) % signAccentPalette.length];
+        const signW = Math.min(b.width * 0.92, Math.max(7.5, Math.min(18, b.name.length * 0.72)));
+        const signH = Math.max(1.8, Math.min(3.1, signW * 0.22));
+        const signMat = new THREE.MeshBasicMaterial({ map: this.getSignTexture(b.name, bgHex) });
+        const signMesh = new THREE.Mesh(new THREE.BoxGeometry(signW, signH, 0.35), signMat);
+        signMesh.position.set(
+          b.centerX,
+          Math.min(b.height - 1.2, b.kind === 'downtown' ? 5.6 : b.height - 1.1),
+          b.centerZ + b.depth * 0.5 + 0.35,
+        );
+        group.add(signMesh);
       }
 
       colliders.push({
@@ -554,6 +755,21 @@ export class Joplin3DGameEngine {
         minZ: b.centerZ - b.depth * 0.5,
         maxZ: b.centerZ + b.depth * 0.5,
       });
+    }
+
+    // Named OSM shop/amenity POI freestanding retro signs (for strip-mall tenants inside shared plazas!)
+    for (let i = 0; i < Math.min(18, data.pois.length); i++) {
+      const poi = data.pois[i];
+      if (Math.hypot(poi.x, poi.z) < 22) continue;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 4.8, 6), this.poleMat);
+      post.position.set(poi.x, 2.4, poi.z);
+      const bgHex = poi.kind === 'shop' ? '#ff006e' : '#0077b6';
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(5.6, 1.45, 0.3),
+        new THREE.MeshBasicMaterial({ map: this.getSignTexture(poi.name, bgHex) }),
+      );
+      board.position.set(poi.x, 5.1, poi.z);
+      group.add(post, board);
     }
 
     return { key: data.key, data, group, colliders };
@@ -574,6 +790,7 @@ export class Joplin3DGameEngine {
         needed.add(key);
 
         if (!this.chunks.has(key)) {
+          this.streamSatelliteTilesForChunk(cx, cz);
           const initial = getCachedOrFallbackChunk(cx, cz);
           const built = this.buildChunkMesh(initial);
           this.chunks.set(key, built);
@@ -625,6 +842,12 @@ export class Joplin3DGameEngine {
 
     this.era2010OnlyGroup.visible = is2010;
     this.era2026OnlyGroup.visible = !is2010;
+
+    // Warm sepia-gold nostalgic tint on real satellite ground in 2010 mode!
+    const satColorHex = is2010 ? 0xf3d49b : 0xffffff;
+    for (const mat of this.satTileMatCache.values()) {
+      mat.color.setHex(satColorHex);
+    }
 
     // Rebuild active chunks to swap house palettes cleanly
     const activeData = Array.from(this.chunks.values()).map((c) => c.data);

@@ -30,15 +30,15 @@ export function getModeIconSvg(mode: TraversalModeId): string {
 }
 
 export function getUiIconSvg(
-  name: 'map' | 'clock' | 'layers' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset',
+  name: 'map' | 'clock' | 'cam' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset',
 ): string {
   switch (name) {
     case 'map':
       return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linejoin="round"/></svg>`;
     case 'clock':
       return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 7v5.2l3.8 2.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>`;
-    case 'layers':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>`;
+    case 'cam':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 10l5-3v10l-5-3z" fill="currentColor"/></svg>`;
     case 'sound-on':
       return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 9.5h4l5-4v13l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none"/></svg>`;
     case 'sound-off':

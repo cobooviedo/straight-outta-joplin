@@ -1,6 +1,6 @@
 export type EraMode = '2010' | '2026';
 
-export type MapStyleMode = 'cartoon' | 'satellite';
+export type CameraMode = 'chase' | 'hood';
 
 export type TraversalModeId = 'walk' | 'scooter' | 'bike' | 'van';
 
@@ -26,15 +26,12 @@ export interface TraversalModeConfig {
   key: '1' | '2' | '3' | '4';
   label: string;
   shortLabel: string;
-  baseZoom: number;
-  boostZoomDelta: number;
-  pitch: number;
   maxSpeed: number; // m/s
   boostMaxSpeed: number;
   reverseSpeed: number;
   acceleration: number;
   deceleration: number;
-  turnRate: number; // deg/s
+  turnRate: number; // rad/s
   driftGrip: number;
   jumpVelocity: number;
   accentColor: string;
@@ -44,12 +41,12 @@ export interface PlayerProgress {
   milesTraveled: number;
   visitedLandmarkIds: string[];
   preferredEra: EraMode;
-  preferredMapStyle: MapStyleMode;
+  preferredCamera: CameraMode;
   preferredMode: TraversalModeId;
   muted: boolean;
 }
 
-export interface MapHudState {
+export interface GameHudState {
   lat: number;
   lng: number;
   headingDeg: number;
@@ -58,9 +55,8 @@ export interface MapHudState {
   isBoosting: boolean;
   isDrifting: boolean;
   isAirborne: boolean;
-  jumpHeight: number; // 0..1 normalized for canvas shadow/lift
+  isSlowMo: boolean;
   nitro: number; // 0..100
-  steerNormalized: number; // -1..1
-  slipAngleDeg: number; // visual drift twist
   streetName: string;
+  osmLoaded: boolean;
 }

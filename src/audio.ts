@@ -389,4 +389,54 @@ export class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.18);
   }
+
+  public playCrash(intensity = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const vol = Math.min(1, Math.max(0.25, intensity));
+
+    // Metallic crunch burst
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(620, now);
+    filter.frequency.exponentialRampToValueAtTime(160, now + 0.28);
+    filter.Q.setValueAtTime(1.1, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.24 * vol, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+    noise.connect(filter).connect(nGain).connect(ctx.destination);
+    noise.start(now, Math.random() * 0.6, 0.34);
+
+    // Sub impact thump
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(115, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + 0.18);
+    oGain.gain.setValueAtTime(0.22 * vol, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(oGain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  public playSlowMoWhoosh(): void {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(75, now + 0.55);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.65);
+  }
 }

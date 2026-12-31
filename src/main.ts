@@ -2,11 +2,11 @@ import './style.css';
 import { SoundEngine } from './audio';
 import { LANDMARKS, SPAWN_LOCATION, TRAVERSAL_MODES, TRAVERSAL_MODE_ORDER } from './constants';
 import { haversineMeters, metersToMiles } from './geo';
-import { JoplinMapEngine } from './mapEngine';
+import { HudBurstCanvas } from './hudBurstCanvas';
 import { JoplinMinimap } from './minimap';
+import { PbrGameEngine } from './pbrGameEngine';
 import { loadProgress, resetProgress, saveProgress } from './storage';
-import type { EraMode, MapStyleMode, PlayerProgress, TraversalModeId } from './types';
-import { VehicleEffectsCanvas } from './vehicleCanvas';
+import type { CameraMode, EraMode, PlayerProgress, TraversalModeId } from './types';
 import { getModeIconSvg, getUiIconSvg } from './vehicleOverlays';
 
 function buildGameShell(app: HTMLElement): void {
@@ -41,13 +41,12 @@ function buildGameShell(app: HTMLElement): void {
 
   app.innerHTML = `
     <div class="game-shell" id="game-shell">
-      <div id="maplibre-root"></div>
-      <div class="edge-vignette"></div>
+      <div id="pbr-root"></div>
       <div class="warp-flash" id="warp-flash"></div>
-      <canvas id="vehicle-canvas"></canvas>
+      <canvas id="burst-canvas"></canvas>
       <div class="toast-container" id="toast-container"></div>
 
-      <!-- Top-left slanted arcade HUD -->
+      <!-- Top-left dark-ink arcade HUD -->
       <div class="hud-top-left">
         <div class="arcade-title-plate">
           <span class="arcade-title-text">Straight Outta Joplin</span>
@@ -55,7 +54,7 @@ function buildGameShell(app: HTMLElement): void {
 
         <div class="arcade-meta-strip">
           <span class="arcade-chip street" id="street-label">Main St</span>
-          <span class="arcade-chip era-chip" id="era-chip">2026 MODERN</span>
+          <span class="arcade-chip era-chip" id="era-chip">2026 SUNSET</span>
         </div>
 
         <div class="arcade-meta-strip">
@@ -70,16 +69,16 @@ function buildGameShell(app: HTMLElement): void {
         </div>
 
         <div class="hud-controls-row">
-          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 Pre-Tornado vs 2026 Modern (T)">
+          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 Pre-Tornado vs 2026 Sunset (T)">
             ${getUiIconSvg('clock')}
             <span id="era-toggle-text">2026</span>
             <span class="kbd">T</span>
           </button>
 
-          <button type="button" class="arcade-btn" id="style-toggle-btn" title="Toggle Cartoon Vector 3D vs Satellite + 3D Buildings (F)">
-            ${getUiIconSvg('layers')}
-            <span id="style-toggle-text">Cartoon 3D</span>
-            <span class="kbd">F</span>
+          <button type="button" class="arcade-btn" id="cam-toggle-btn" title="Toggle Low Chase Cam / Hood Cam (C)">
+            ${getUiIconSvg('cam')}
+            <span id="cam-toggle-text">Chase</span>
+            <span class="kbd">C</span>
           </button>
 
           <button type="button" class="arcade-btn" id="sound-toggle-btn" title="Mute/Unmute procedural Web Audio SFX">
@@ -89,7 +88,7 @@ function buildGameShell(app: HTMLElement): void {
         </div>
       </div>
 
-      <!-- Top-right circular radar & expandable Joplin fast-travel map -->
+      <!-- Top-right circular Leaflet radar & expandable teleport map -->
       <div class="minimap-panel" id="minimap-panel">
         <div class="minimap-expanded-bar">
           <div>
@@ -138,7 +137,7 @@ function buildGameShell(app: HTMLElement): void {
         </div>
       </div>
 
-      <!-- Bottom-right slim vehicle dock -->
+      <!-- Bottom-right Vehicle Dock -->
       <div class="hud-bottom-right">
         <div class="quick-actions">
           <button type="button" class="arcade-btn" id="horn-btn" title="Bike bell (Space) / Van horn (H)">
@@ -165,10 +164,9 @@ function initApp(): void {
 
   buildGameShell(app);
 
-  const gameShell = document.getElementById('game-shell') as HTMLElement;
-  const maplibreRoot = document.getElementById('maplibre-root') as HTMLElement;
+  const pbrRoot = document.getElementById('pbr-root') as HTMLElement;
   const warpFlash = document.getElementById('warp-flash') as HTMLElement;
-  const vehicleCanvasEl = document.getElementById('vehicle-canvas') as HTMLCanvasElement;
+  const burstCanvasEl = document.getElementById('burst-canvas') as HTMLCanvasElement;
   const toastContainer = document.getElementById('toast-container') as HTMLElement;
 
   const streetLabel = document.getElementById('street-label') as HTMLElement;
@@ -178,8 +176,8 @@ function initApp(): void {
 
   const eraToggleBtn = document.getElementById('era-toggle-btn') as HTMLButtonElement;
   const eraToggleText = document.getElementById('era-toggle-text') as HTMLElement;
-  const styleToggleBtn = document.getElementById('style-toggle-btn') as HTMLButtonElement;
-  const styleToggleText = document.getElementById('style-toggle-text') as HTMLElement;
+  const camToggleBtn = document.getElementById('cam-toggle-btn') as HTMLButtonElement;
+  const camToggleText = document.getElementById('cam-toggle-text') as HTMLElement;
   const soundToggleBtn = document.getElementById('sound-toggle-btn') as HTMLButtonElement;
   const soundIcon = document.getElementById('sound-icon') as HTMLElement;
   const soundLabel = document.getElementById('sound-label') as HTMLElement;
@@ -199,13 +197,13 @@ function initApp(): void {
   const boostBtn = document.getElementById('boost-btn') as HTMLButtonElement;
 
   const sound = new SoundEngine();
-  const canvasFx = new VehicleEffectsCanvas(vehicleCanvasEl);
+  const burstFx = new HudBurstCanvas(burstCanvasEl);
   let progress: PlayerProgress = loadProgress();
   sound.setMuted(progress.muted);
 
   let currentMode: TraversalModeId = progress.preferredMode;
   let currentEra: EraMode = progress.preferredEra;
-  let currentStyle: MapStyleMode = progress.preferredMapStyle;
+  let currentCamera: CameraMode = progress.preferredCamera;
   let mapExpanded = false;
   let boostHeldByPointer = false;
   let lastBoostActive = false;
@@ -223,21 +221,34 @@ function initApp(): void {
     window.setTimeout(() => el.remove(), kind === 'landmark' ? 3000 : 1700);
   };
 
-  const triggerEraWarpFlash = (to2010: boolean): void => {
-    warpFlash.classList.remove('active', 'to-2010');
-    if (to2010) warpFlash.classList.add('to-2010');
+  const triggerEraWarpFlash = (): void => {
+    warpFlash.classList.remove('active');
     void warpFlash.offsetWidth;
     warpFlash.classList.add('active');
   };
 
-  const engine = new JoplinMapEngine(maplibreRoot, currentEra, currentStyle, currentMode);
+  const engine = new PbrGameEngine(pbrRoot, currentEra, currentCamera, currentMode, {
+    onCrash: () => {
+      sound.playCrash(0.95);
+      burstFx.trigger('CRASH!', '#fb5607', 0.5, 0.36);
+    },
+    onJump: () => sound.playJump(),
+    onRampLaunch: () => {
+      sound.playSlowMoWhoosh();
+      burstFx.trigger('AIR TIME!', '#00f5d4', 0.5, 0.32);
+    },
+    onRampLand: () => {
+      sound.playCrash(0.6);
+      burstFx.trigger('STOMP!', '#ffbe0b', 0.5, 0.42);
+    },
+  });
 
   const minimap = new JoplinMinimap(
     mapContainer,
     (pos, heading) => {
       sound.unlock();
       sound.playTeleportWhoosh();
-      canvasFx.triggerBurst('ZAP!', '#00bbf9', 0.5, 0.36);
+      burstFx.trigger('WARP!', '#00bbf9', 0.5, 0.36);
       engine.teleportTo(pos.lat, pos.lng, heading);
       minimap.updatePlayer(pos, heading ?? SPAWN_LOCATION.heading, true);
     },
@@ -247,7 +258,6 @@ function initApp(): void {
   const syncProgressUI = (): void => {
     milesText.textContent = `${progress.milesTraveled.toFixed(2)} MI`;
     landmarksText.textContent = `${progress.visitedLandmarkIds.length}/${LANDMARKS.length}`;
-
     const visitedSet = new Set(progress.visitedLandmarkIds);
     document.querySelectorAll<HTMLButtonElement>('.landmark-btn').forEach((btn) => {
       btn.classList.toggle('visited', visitedSet.has(btn.dataset.landmarkId ?? ''));
@@ -258,7 +268,6 @@ function initApp(): void {
   const checkLandmarks = (lat: number, lng: number): void => {
     const visitedSet = new Set(progress.visitedLandmarkIds);
     let newlyVisited = false;
-
     for (const lm of LANDMARKS) {
       if (visitedSet.has(lm.id)) continue;
       if (haversineMeters({ lat, lng }, { lat: lm.lat, lng: lm.lng }) <= lm.radiusMeters) {
@@ -266,11 +275,10 @@ function initApp(): void {
         visitedSet.add(lm.id);
         newlyVisited = true;
         sound.playLandmarkFanfare();
-        canvasFx.triggerBurst('VISIT!', lm.color, 0.5, 0.3);
+        burstFx.trigger('VISIT!', lm.color, 0.5, 0.3);
         showToast(`Landmark: ${lm.name}!`, 'landmark');
       }
     }
-
     if (newlyVisited) {
       saveProgress(progress);
       syncProgressUI();
@@ -279,18 +287,16 @@ function initApp(): void {
 
   const applyEraUI = (): void => {
     const is2010 = currentEra === '2010';
-    gameShell.classList.toggle('era-2010', is2010);
     eraChip.classList.toggle('era-2010', is2010);
-    eraChip.textContent = is2010 ? '2010 PRE-TORNADO' : '2026 MODERN';
+    eraChip.textContent = is2010 ? '2010 PRE-TORNADO' : '2026 SUNSET';
     eraToggleBtn.classList.toggle('is-2010', is2010);
     eraToggleBtn.classList.toggle('is-2026', !is2010);
     eraToggleText.textContent = is2010 ? '2010' : '2026';
   };
 
-  const applyStyleUI = (): void => {
-    styleToggleText.textContent = currentStyle === 'cartoon' ? 'Cartoon 3D' : 'Sat + 3D';
-    styleToggleBtn.classList.toggle('active', currentStyle === 'satellite');
-    engine.setMapStyle(currentStyle);
+  const applyCameraUI = (): void => {
+    camToggleText.textContent = currentCamera === 'chase' ? 'Chase' : 'Hood';
+    engine.setCameraMode(currentCamera);
   };
 
   const applySoundUI = (): void => {
@@ -305,7 +311,6 @@ function initApp(): void {
       btn.classList.toggle('active', btn.dataset.mode === currentMode);
     });
     nitroCol.classList.toggle('visible', currentMode === 'van');
-
     if (currentMode === 'bike') {
       actionBtnLabel.textContent = 'Bell';
       actionBtnKey.textContent = 'Space';
@@ -316,7 +321,6 @@ function initApp(): void {
       actionBtnLabel.textContent = 'Hop';
       actionBtnKey.textContent = 'Space';
     }
-
     if (currentMode !== 'van') {
       sound.stopRocketBoost();
       lastBoostActive = false;
@@ -339,18 +343,18 @@ function initApp(): void {
     saveProgress(progress);
     sound.unlock();
     sound.playEraWarp(currentEra === '2010');
-    triggerEraWarpFlash(currentEra === '2010');
-    canvasFx.triggerBurst(currentEra === '2010' ? '2010!' : '2026!', currentEra === '2010' ? '#ffbe0b' : '#00f5d4', 0.5, 0.34);
+    triggerEraWarpFlash();
+    burstFx.trigger(currentEra === '2010' ? '2010!' : '2026!', currentEra === '2010' ? '#ffbe0b' : '#00f5d4', 0.5, 0.34);
     engine.setEra(currentEra);
     applyEraUI();
   };
 
-  const toggleStyle = (): void => {
-    currentStyle = currentStyle === 'cartoon' ? 'satellite' : 'cartoon';
-    progress.preferredMapStyle = currentStyle;
+  const toggleCamera = (): void => {
+    currentCamera = currentCamera === 'chase' ? 'hood' : 'chase';
+    progress.preferredCamera = currentCamera;
     saveProgress(progress);
-    applyStyleUI();
-    showToast(currentStyle === 'cartoon' ? 'Cartoon Vector 3D' : 'Satellite + 3D Buildings');
+    applyCameraUI();
+    showToast(currentCamera === 'chase' ? 'Low 3D Chase Cam' : 'Hood Bumper Cam');
   };
 
   const toggleMap = (): void => {
@@ -363,22 +367,21 @@ function initApp(): void {
   const triggerBell = (): void => {
     sound.unlock();
     sound.playBikeBell();
-    canvasFx.triggerBurst('DING!', '#ffbe0b', 0.5, 0.42);
+    burstFx.trigger('DING!', '#ffbe0b', 0.5, 0.42);
   };
 
   const triggerHorn = (): void => {
     sound.unlock();
     if (currentMode === 'van') {
       sound.playVanHorn();
-      canvasFx.triggerBurst('HONK!', '#ff006e', 0.5, 0.4);
+      burstFx.trigger('HONK!', '#ff006e', 0.5, 0.38);
     } else {
       triggerBell();
     }
   };
 
-  // Wire controls
   eraToggleBtn.addEventListener('click', toggleEra);
-  styleToggleBtn.addEventListener('click', toggleStyle);
+  camToggleBtn.addEventListener('click', toggleCamera);
   mapToggleBtn.addEventListener('click', toggleMap);
   soundToggleBtn.addEventListener('click', () => {
     sound.unlock();
@@ -403,7 +406,7 @@ function initApp(): void {
       const lm = LANDMARKS.find((item) => item.id === btn.dataset.landmarkId);
       if (!lm) return;
       sound.playTeleportWhoosh();
-      canvasFx.triggerBurst('WARP!', lm.color, 0.5, 0.36);
+      burstFx.trigger('WARP!', lm.color, 0.5, 0.34);
       engine.teleportTo(lm.lat, lm.lng, lm.heading);
       minimap.updatePlayer({ lat: lm.lat, lng: lm.lng }, lm.heading, true);
       if (mapExpanded) toggleMap();
@@ -422,10 +425,7 @@ function initApp(): void {
     else triggerBell();
   });
 
-  boostBtn.addEventListener('pointerdown', () => {
-    sound.unlock();
-    boostHeldByPointer = true;
-  });
+  boostBtn.addEventListener('pointerdown', () => { sound.unlock(); boostHeldByPointer = true; });
   window.addEventListener('pointerup', () => { boostHeldByPointer = false; });
   window.addEventListener('pointercancel', () => { boostHeldByPointer = false; });
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
@@ -433,7 +433,6 @@ function initApp(): void {
   window.addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-
     sound.unlock();
     const code = e.code;
     if (code === 'ArrowUp' || code === 'ArrowDown' || code === 'ArrowLeft' || code === 'ArrowRight' || code === 'Space') {
@@ -448,7 +447,7 @@ function initApp(): void {
       case 'Digit3': setMode('bike'); break;
       case 'Digit4': setMode('van'); break;
       case 'KeyT': toggleEra(); break;
-      case 'KeyF': toggleStyle(); break;
+      case 'KeyC': toggleCamera(); break;
       case 'KeyM': toggleMap(); break;
       case 'KeyH': triggerHorn(); break;
       case 'Space':
@@ -466,20 +465,18 @@ function initApp(): void {
     lastBoostActive = false;
   });
 
-  // Initial sync
   applyEraUI();
-  applyStyleUI();
+  applyCameraUI();
   applySoundUI();
   applyModeUI();
   syncProgressUI();
 
-  // 60 FPS game loop
-  let prevFrame = performance.now();
+  let prev = performance.now();
   const tick = (now: number): void => {
-    const dtSec = Math.min(0.05, Math.max(0.001, (now - prevFrame) / 1000));
-    prevFrame = now;
+    const dtSec = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
+    prev = now;
 
-    const { hud, movedMeters, jumped } = engine.step(dtSec, {
+    const { hud, movedMeters } = engine.step(dtSec, {
       forward: keysDown.has('KeyW') || keysDown.has('ArrowUp'),
       backward: keysDown.has('KeyS') || keysDown.has('ArrowDown'),
       left: keysDown.has('KeyA') || keysDown.has('ArrowLeft'),
@@ -487,8 +484,6 @@ function initApp(): void {
       boost: keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') || boostHeldByPointer,
       space: keysDown.has('Space'),
     });
-
-    if (jumped) sound.playJump();
 
     if (movedMeters > 0.01 && movedMeters < 120) {
       progress.milesTraveled += metersToMiles(movedMeters);
@@ -501,15 +496,8 @@ function initApp(): void {
 
     sfxTimer += dtSec;
     if (hud.isMoving && !hud.isAirborne) {
-      const sfxInterval =
-        currentMode === 'walk'
-          ? 0.42
-          : currentMode === 'scooter'
-            ? 0.54
-            : currentMode === 'bike'
-              ? 0.45
-              : 0.34;
-      if (sfxTimer >= sfxInterval) {
+      const iv = currentMode === 'walk' ? 0.42 : currentMode === 'scooter' ? 0.54 : currentMode === 'bike' ? 0.45 : 0.34;
+      if (sfxTimer >= iv) {
         sfxTimer = 0;
         if (currentMode === 'walk') sound.playFootstep(hud.isBoosting);
         else if (currentMode === 'scooter') sound.playScooterKick(hud.isBoosting);
@@ -520,14 +508,13 @@ function initApp(): void {
 
     if (hud.isBoosting && !lastBoostActive) {
       sound.startRocketBoost();
-      canvasFx.triggerBurst('BOOST!', '#ff006e', 0.5, 0.38);
+      burstFx.trigger('BOOST!', '#ff006e', 0.5, 0.34);
       lastBoostActive = true;
     } else if (!hud.isBoosting && lastBoostActive) {
       sound.stopRocketBoost();
       lastBoostActive = false;
     }
 
-    gameShell.classList.toggle('is-boosting', hud.isBoosting);
     speedoHud.classList.toggle('boosting', hud.isBoosting);
     speedoNum.textContent = `${Math.round(hud.speedMph)}`;
     nitroFill.style.width = `${hud.nitro.toFixed(1)}%`;
@@ -541,7 +528,7 @@ function initApp(): void {
       checkLandmarks(hud.lat, hud.lng);
     }
 
-    canvasFx.render(dtSec, currentMode, hud);
+    burstFx.render(dtSec, hud.isBoosting, hud.isSlowMo);
     window.requestAnimationFrame(tick);
   };
 

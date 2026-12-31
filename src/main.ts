@@ -12,9 +12,9 @@ import { createCartoonFilterDefs, getModeIconSvg, getUiIconSvg, getVehicleOverla
 
 const FILTER_ORDER: FilterMode[] = ['cartoon', 'ink', 'raw'];
 const FILTER_LABELS: Record<FilterMode, string> = {
-  cartoon: 'Cartoon Classic',
-  ink: 'Heavy Comic Ink',
-  raw: 'Raw Street View',
+  cartoon: 'Cartoon',
+  ink: 'Comic Ink',
+  raw: 'Raw',
 };
 
 function renderConfigErrorScreen(app: HTMLElement, title: string, detail: string): void {
@@ -82,6 +82,7 @@ function buildGameShell(app: HTMLElement): void {
 
       <div class="halftone-layer" id="halftone-layer"></div>
       <div class="era-vignette" id="era-vignette"></div>
+      <div class="warp-flash" id="warp-flash"></div>
 
       <canvas id="effects-canvas"></canvas>
 
@@ -89,75 +90,80 @@ function buildGameShell(app: HTMLElement): void {
 
       <div class="toast-container" id="toast-container"></div>
 
-      <!-- Top-left comic HUD -->
+      <!-- Top-left sleek dark-ink arcade HUD -->
       <div class="hud-top-left">
-        <div class="brand-strip">
-          <div class="game-title-badge">Straight Outta Joplin</div>
-          <div class="capture-date-badge" id="capture-date-badge" title="Real Google Street View capture date">
-            ${getUiIconSvg('clock')}
+        <div class="arcade-title-plate">
+          <span class="arcade-title-text">Straight Outta Joplin</span>
+        </div>
+
+        <div class="arcade-meta-strip">
+          <span class="arcade-chip street" id="street-label">Main St &amp; 4th St</span>
+          <span class="arcade-chip date" id="capture-date-badge" title="Real Google Street View capture date">
             <span id="capture-date-text">---- --</span>
-          </div>
-          <div class="post-2011-badge hidden" id="post-2011-badge" title="No pre-May 2011 imagery exists on this road">
+          </span>
+          <span class="post-2011-badge hidden" id="post-2011-badge" title="No pre-May 2011 imagery exists on this road">
             Post-2011 Only
-          </div>
+          </span>
         </div>
 
-        <div class="stats-row">
-          <div class="stat-pill" title="Total distance traveled (saved locally)">
+        <div class="arcade-meta-strip">
+          <span class="arcade-chip stat" title="Total distance traveled (saved locally)">
             ${getUiIconSvg('compass')}
-            <span id="miles-text">0.00 mi</span>
-          </div>
-          <div class="stat-pill" title="Joplin landmarks visited (saved locally)">
+            <span id="miles-text">0.00 MI</span>
+          </span>
+          <span class="arcade-chip stat" title="Joplin landmarks visited (saved locally)">
             ${getUiIconSvg('star')}
-            <span id="landmarks-text">0 / ${LANDMARKS.length}</span>
-          </div>
+            <span id="landmarks-text">0/${LANDMARKS.length}</span>
+          </span>
         </div>
-
-        <div class="street-label" id="street-label">Downtown Joplin · Main St &amp; 4th St</div>
 
         <div class="hud-controls-row">
-          <button type="button" class="comic-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 pre-tornado vs 2026 modern imagery (T)">
+          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 pre-tornado vs 2026 modern imagery (T)">
             ${getUiIconSvg('clock')}
-            <span id="era-toggle-text">2026 Modern</span>
+            <span id="era-toggle-text">2026</span>
             <span class="kbd">T</span>
           </button>
 
-          <button type="button" class="comic-btn" id="filter-toggle-btn" title="Toggle visual filter (F)">
+          <button type="button" class="arcade-btn" id="filter-toggle-btn" title="Cycle visual style (F)">
             ${getUiIconSvg('filter')}
-            <span id="filter-toggle-text">Cartoon Classic</span>
+            <span id="filter-toggle-text">Cartoon</span>
             <span class="kbd">F</span>
           </button>
 
-          <button type="button" class="comic-btn" id="sound-toggle-btn" title="Mute/Unmute procedural Web Audio SFX">
+          <button type="button" class="arcade-btn" id="sound-toggle-btn" title="Mute/Unmute procedural Web Audio SFX">
             <span id="sound-icon">${getUiIconSvg('sound-on')}</span>
-            <span id="sound-label">SFX On</span>
+            <span id="sound-label">SFX</span>
           </button>
         </div>
       </div>
 
-      <!-- Top-right Leaflet minimap & expandable teleport drawer -->
+      <!-- Top-right circular GTA/arcade radar & expandable full-city teleport map -->
       <div class="minimap-panel" id="minimap-panel">
-        <div class="minimap-header">
-          <span class="minimap-header-title">
-            ${getUiIconSvg('map')}
-            <span>JOPLIN MAP</span>
-          </span>
-          <div class="minimap-header-actions">
-            <button type="button" class="minimap-mini-btn" id="map-toggle-btn" title="Expand or collapse full-city map (M)">
-              <span id="map-toggle-text">Expand</span>
-              <span class="kbd">M</span>
-            </button>
+        <div class="minimap-expanded-bar">
+          <div>
+            <div class="expanded-title">JOPLIN FAST-TRAVEL MAP</div>
+            <div class="expanded-sub">Click any road or landmark pin to teleport</div>
           </div>
+          <button type="button" class="arcade-btn" id="reset-progress-btn" title="Reset miles and visited landmarks">
+            ${getUiIconSvg('reset')}
+            <span>Reset</span>
+          </button>
         </div>
-        <div id="leaflet-map"></div>
-        <div class="minimap-tip">Click any road on the map to teleport inside Joplin</div>
+
+        <div class="radar-frame">
+          <span class="radar-compass-n">N</span>
+          <div id="leaflet-map"></div>
+          <div class="radar-sweep-ring"></div>
+        </div>
+
+        <button type="button" class="map-toggle-pill" id="map-toggle-btn" title="Expand or collapse full-city map (M)">
+          ${getUiIconSvg('map')}
+          <span id="map-toggle-text">[M] Full Map</span>
+        </button>
+
         <div class="landmarks-drawer">
           <div class="landmarks-drawer-top">
-            <span>FAST-TRAVEL LANDMARKS</span>
-            <button type="button" class="minimap-mini-btn" id="reset-progress-btn" title="Reset miles and visited landmarks">
-              ${getUiIconSvg('reset')}
-              <span>Reset Stats</span>
-            </button>
+            <span>LANDMARKS</span>
           </div>
           <div class="landmarks-grid" id="landmarks-grid">
             ${landmarkButtonsHtml}
@@ -165,25 +171,36 @@ function buildGameShell(app: HTMLElement): void {
         </div>
       </div>
 
-      <!-- Right quick-action buttons -->
-      <div class="action-rail">
-        <button type="button" class="comic-btn" id="horn-btn" title="Bike bell (Space) / Van horn (H)">
-          <span id="action-btn-label">Horn</span>
-          <span class="kbd" id="action-btn-key">H</span>
-        </button>
-        <button type="button" class="comic-btn" id="boost-btn" title="Hold Shift for Rocket Boost / Sprint">
-          ${getUiIconSvg('rocket')}
-          <span>Boost</span>
-          <span class="kbd">Shift</span>
-        </button>
+      <!-- Bottom-center diegetic Nitro / Rocket Boost bar & digital MPH (Van mode) -->
+      <div class="nitro-hud" id="nitro-hud">
+        <div class="nitro-speed" id="nitro-speed">0 MPH</div>
+        <div class="nitro-bar-col">
+          <div class="nitro-label-row">
+            <span>NITRO</span>
+            <span>SHIFT</span>
+          </div>
+          <div class="nitro-track">
+            <div class="nitro-fill" id="nitro-fill"></div>
+          </div>
+        </div>
       </div>
 
-      <!-- Bottom centered traversal mode selector -->
-      <div class="hud-bottom">
+      <!-- Bottom-right slim vehicle dock (never overlaps steering wheel or handlebars!) -->
+      <div class="hud-bottom-right">
+        <div class="quick-actions">
+          <button type="button" class="arcade-btn" id="horn-btn" title="Bike bell (Space) / Van horn (H)">
+            <span id="action-btn-label">Horn</span>
+            <span class="kbd" id="action-btn-key">H</span>
+          </button>
+          <button type="button" class="arcade-btn" id="boost-btn" title="Hold Shift for Rocket Boost / Sprint">
+            ${getUiIconSvg('rocket')}
+            <span>Boost</span>
+            <span class="kbd">Shift</span>
+          </button>
+        </div>
         <div class="mode-bar" id="mode-bar">
           ${modeButtonsHtml}
         </div>
-        <div class="mode-hint-bar" id="mode-hint-bar"></div>
       </div>
 
       <!-- Loading screen while Google Maps Street View initializes -->
@@ -191,7 +208,7 @@ function buildGameShell(app: HTMLElement): void {
         <div class="comic-card" style="text-align:center;">
           <div class="card-badge loading">Route 66 Loading</div>
           <h1>Straight Outta Joplin</h1>
-          <p>Spinning up Downtown Joplin (4th &amp; Main), cartoon ink shaders, and procedural Web Audio...</p>
+          <p>Spinning up Downtown Joplin (4th &amp; Main), cel-shaded visuals, and procedural Web Audio...</p>
           <div class="spinner"></div>
         </div>
       </div>
@@ -219,6 +236,7 @@ async function initApp(): Promise<void> {
   const svContainer = document.getElementById('streetview-container') as HTMLElement;
   const halftoneLayer = document.getElementById('halftone-layer') as HTMLElement;
   const eraVignette = document.getElementById('era-vignette') as HTMLElement;
+  const warpFlash = document.getElementById('warp-flash') as HTMLElement;
   const effectsCanvasEl = document.getElementById('effects-canvas') as HTMLCanvasElement;
   const vehicleLayer = document.getElementById('vehicle-layer') as HTMLElement;
   const toastContainer = document.getElementById('toast-container') as HTMLElement;
@@ -244,11 +262,13 @@ async function initApp(): Promise<void> {
   const mapToggleBtn = document.getElementById('map-toggle-btn') as HTMLButtonElement;
   const mapToggleText = document.getElementById('map-toggle-text') as HTMLElement;
   const resetProgressBtn = document.getElementById('reset-progress-btn') as HTMLButtonElement;
-  const modeHintBar = document.getElementById('mode-hint-bar') as HTMLElement;
   const actionBtn = document.getElementById('horn-btn') as HTMLButtonElement;
   const actionBtnLabel = document.getElementById('action-btn-label') as HTMLElement;
   const actionBtnKey = document.getElementById('action-btn-key') as HTMLElement;
   const boostBtn = document.getElementById('boost-btn') as HTMLButtonElement;
+  const nitroHud = document.getElementById('nitro-hud') as HTMLElement;
+  const nitroFill = document.getElementById('nitro-fill') as HTMLElement;
+  const nitroSpeed = document.getElementById('nitro-speed') as HTMLElement;
 
   const sound = new SoundEngine();
   const effects = new EffectsCanvas(effectsCanvasEl);
@@ -263,6 +283,9 @@ async function initApp(): Promise<void> {
   let lastStepTime = 0;
   let lastBoostSoundActive = false;
   let steerVisualAngle = 0;
+  let stepFovPunch = 0; // Decays smoothly to 0 after every forward step
+  let nitroLevel = 100; // 0..100
+  let displayedMph = 0;
 
   const keysDown = new Set<string>();
 
@@ -273,12 +296,19 @@ async function initApp(): Promise<void> {
     toastContainer.appendChild(el);
     window.setTimeout(() => {
       el.remove();
-    }, kind === 'landmark' ? 3200 : 2200);
+    }, kind === 'landmark' ? 3200 : 1900);
+  };
+
+  const triggerEraWarpFlash = (to2010: boolean): void => {
+    warpFlash.classList.remove('active', 'to-2010');
+    if (to2010) warpFlash.classList.add('to-2010');
+    void warpFlash.offsetWidth;
+    warpFlash.classList.add('active');
   };
 
   const syncProgressUI = (): void => {
-    milesText.textContent = `${progress.milesTraveled.toFixed(2)} mi`;
-    landmarksText.textContent = `${progress.visitedLandmarkIds.length} / ${LANDMARKS.length}`;
+    milesText.textContent = `${progress.milesTraveled.toFixed(2)} MI`;
+    landmarksText.textContent = `${progress.visitedLandmarkIds.length}/${LANDMARKS.length}`;
 
     const visitedSet = new Set(progress.visitedLandmarkIds);
     document.querySelectorAll<HTMLButtonElement>('.landmark-btn').forEach((btn) => {
@@ -301,7 +331,7 @@ async function initApp(): Promise<void> {
         newlyVisited = true;
         sound.playLandmarkFanfare();
         effects.triggerBurst('VISIT!', lm.color, 0.5, 0.28);
-        showToast(`Landmark Visited: ${lm.name}!`, 'landmark');
+        showToast(`Landmark: ${lm.name}!`, 'landmark');
       }
     }
 
@@ -328,24 +358,24 @@ async function initApp(): Promise<void> {
 
     eraToggleBtn.classList.toggle('is-2010', currentEra === '2010');
     eraToggleBtn.classList.toggle('is-2026', currentEra === '2026');
-    eraToggleText.textContent = currentEra === '2010' ? '2010 Pre-Tornado' : '2026 Modern';
+    eraToggleText.textContent = currentEra === '2010' ? '2010' : '2026';
   };
 
   const applySoundUI = (): void => {
     const muted = sound.isMuted();
     soundIcon.innerHTML = getUiIconSvg(muted ? 'sound-off' : 'sound-on');
-    soundLabel.textContent = muted ? 'Muted' : 'SFX On';
+    soundLabel.textContent = muted ? 'OFF' : 'SFX';
     soundToggleBtn.classList.toggle('active', muted);
   };
 
   const applyModeUI = (): void => {
-    const cfg = TRAVERSAL_MODES[currentMode];
     vehicleLayer.innerHTML = getVehicleOverlaySvg(currentMode);
-    modeHintBar.textContent = cfg.hint;
 
     document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === currentMode);
     });
+
+    nitroHud.classList.toggle('visible', currentMode === 'van');
 
     if (currentMode === 'bike') {
       actionBtnLabel.textContent = 'Bell';
@@ -388,7 +418,7 @@ async function initApp(): Promise<void> {
     (pos, heading) => {
       sound.unlock();
       sound.playTeleportWhoosh();
-      effects.triggerBurst('ZAP!', '#00bbf9', 0.5, 0.36);
+      effects.triggerBurst('ZAP!', '#00bbf9', 0.5, 0.34);
       void engine.teleportTo(pos, heading ?? engine.getHeading(), TRAVERSAL_MODES[currentMode].defaultPitch, true);
     },
     progress.visitedLandmarkIds,
@@ -422,7 +452,6 @@ async function initApp(): Promise<void> {
   applyModeUI();
   syncProgressUI();
 
-  // Spawn Downtown Joplin
   await engine.spawn();
   engine.setZoom(TRAVERSAL_MODES[currentMode].baseFovZoom);
   loadingScreen.classList.add('hidden');
@@ -436,7 +465,7 @@ async function initApp(): Promise<void> {
     const cfg = TRAVERSAL_MODES[nextMode];
     engine.setPitch(cfg.defaultPitch);
     engine.setZoom(cfg.baseFovZoom);
-    showToast(`${cfg.label} Mode`);
+    showToast(`${cfg.label}`);
   };
 
   const toggleEra = (): void => {
@@ -445,6 +474,7 @@ async function initApp(): Promise<void> {
     saveProgress(progress);
     sound.unlock();
     sound.playEraWarp(currentEra === '2010');
+    triggerEraWarpFlash(currentEra === '2010');
     effects.triggerBurst(currentEra === '2010' ? '2010!' : '2026!', currentEra === '2010' ? '#ffbe0b' : '#00f5d4', 0.5, 0.3);
     applyEraUI();
     void engine.setEra(currentEra);
@@ -456,13 +486,13 @@ async function initApp(): Promise<void> {
     progress.preferredFilter = currentFilter;
     saveProgress(progress);
     applyVisualFilter();
-    showToast(FILTER_LABELS[currentFilter]);
+    showToast(`${FILTER_LABELS[currentFilter]} Style`);
   };
 
   const toggleMap = (): void => {
     mapExpanded = !mapExpanded;
     minimapPanel.classList.toggle('expanded', mapExpanded);
-    mapToggleText.textContent = mapExpanded ? 'Shrink' : 'Expand';
+    mapToggleText.textContent = mapExpanded ? '[M] Close' : '[M] Full Map';
     minimap.setExpanded(mapExpanded);
   };
 
@@ -472,7 +502,7 @@ async function initApp(): Promise<void> {
     vehicleLayer.classList.remove('bell-ring');
     void vehicleLayer.offsetWidth;
     vehicleLayer.classList.add('bell-ring');
-    effects.triggerBurst('DING!', '#ffbe0b', 0.42, 0.36);
+    effects.triggerBurst('DING!', '#ffbe0b', 0.44, 0.36);
   };
 
   const triggerHorn = (): void => {
@@ -485,7 +515,6 @@ async function initApp(): Promise<void> {
     }
   };
 
-  // Wire UI buttons
   eraToggleBtn.addEventListener('click', toggleEra);
   filterToggleBtn.addEventListener('click', cycleFilter);
   mapToggleBtn.addEventListener('click', toggleMap);
@@ -522,7 +551,7 @@ async function initApp(): Promise<void> {
     if (!window.confirm('Reset your saved miles traveled and visited Joplin landmarks?')) return;
     progress = resetProgress(progress);
     syncProgressUI();
-    showToast('Progress Reset');
+    showToast('Stats Reset');
   });
 
   actionBtn.addEventListener('click', () => {
@@ -541,10 +570,8 @@ async function initApp(): Promise<void> {
     boostHeldByPointer = false;
   });
 
-  // Unlock Web Audio on first click anywhere
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 
-  // Keyboard controls
   window.addEventListener('keydown', (e) => {
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
@@ -563,39 +590,19 @@ async function initApp(): Promise<void> {
     }
 
     keysDown.add(code);
-
     if (e.repeat) return;
 
     switch (code) {
-      case 'Digit1':
-        setMode('walk');
-        break;
-      case 'Digit2':
-        setMode('scooter');
-        break;
-      case 'Digit3':
-        setMode('bike');
-        break;
-      case 'Digit4':
-        setMode('van');
-        break;
-      case 'KeyT':
-        toggleEra();
-        break;
-      case 'KeyM':
-        toggleMap();
-        break;
-      case 'KeyF':
-        cycleFilter();
-        break;
-      case 'Space':
-        triggerBell();
-        break;
-      case 'KeyH':
-        triggerHorn();
-        break;
-      default:
-        break;
+      case 'Digit1': setMode('walk'); break;
+      case 'Digit2': setMode('scooter'); break;
+      case 'Digit3': setMode('bike'); break;
+      case 'Digit4': setMode('van'); break;
+      case 'KeyT': toggleEra(); break;
+      case 'KeyM': toggleMap(); break;
+      case 'KeyF': cycleFilter(); break;
+      case 'Space': triggerBell(); break;
+      case 'KeyH': triggerHorn(); break;
+      default: break;
     }
   });
 
@@ -610,7 +617,14 @@ async function initApp(): Promise<void> {
     lastBoostSoundActive = false;
   });
 
-  // Main real-time loop
+  const pulseStepFeel = (isVanBoost: boolean): void => {
+    stepFovPunch = isVanBoost ? 0.085 : currentMode === 'van' ? 0.055 : 0.036;
+    effects.triggerStepImpulse(isVanBoost ? 0.96 : currentMode === 'van' ? 0.62 : 0.44);
+    vehicleLayer.classList.remove('is-stepping');
+    void vehicleLayer.offsetWidth;
+    vehicleLayer.classList.add('is-stepping');
+  };
+
   let prevFrame = performance.now();
   const tick = (now: number): void => {
     const dtSec = Math.min(0.05, Math.max(0.001, (now - prevFrame) / 1000));
@@ -623,36 +637,43 @@ async function initApp(): Promise<void> {
     const right = keysDown.has('KeyD') || keysDown.has('ArrowRight');
     const shiftHeld = keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') || boostHeldByPointer;
     const isMoving = forward || backward;
-    const isVanBoost = currentMode === 'van' && shiftHeld;
-    const isAnyBoost = shiftHeld && (isMoving || currentMode === 'van');
 
-    // Steering
+    // Drain / recharge arcade Nitro bar in Van mode
+    const wantsVanBoost = currentMode === 'van' && shiftHeld;
+    const isVanBoost = wantsVanBoost && nitroLevel > 2;
+    if (isVanBoost) {
+      nitroLevel = Math.max(0, nitroLevel - dtSec * 28);
+    } else {
+      nitroLevel = Math.min(100, nitroLevel + dtSec * 18);
+    }
+
+    const isAnyBoost = currentMode === 'van' ? isVanBoost : shiftHeld && isMoving;
+
+    // Steering + swaying fuzzy dice/daisy + steering wheel CSS vars
     const turnDir = (right ? 1 : 0) - (left ? 1 : 0);
     if (turnDir !== 0) {
       engine.adjustHeading(turnDir * cfg.turnSpeedDegPerSec * dtSec);
     }
 
-    // Smooth steering wheel / handlebar feedback
-    const targetSteer = turnDir * 24;
-    steerVisualAngle += (targetSteer - steerVisualAngle) * Math.min(1, dtSec * 12);
-    const vanWheel = vehicleLayer.querySelector<SVGGElement>('.van-wheel');
-    if (vanWheel) {
-      vanWheel.style.transform = `rotate(${steerVisualAngle.toFixed(1)}deg)`;
-    }
+    const targetSteer = turnDir * 28;
+    steerVisualAngle += (targetSteer - steerVisualAngle) * Math.min(1, dtSec * 11);
+    vehicleLayer.style.setProperty('--steer-deg', `${steerVisualAngle.toFixed(1)}deg`);
+    vehicleLayer.style.setProperty('--hanger-deg', `${(-steerVisualAngle * 0.72).toFixed(1)}deg`);
 
-    // Speedometer needle & thrust gauge on Hippy Van
+    // Analog needle + digital MPH + Nitro meter bar
+    const targetMph = isVanBoost ? 118 : isMoving && currentMode === 'van' ? 54 : 0;
+    displayedMph += (targetMph - displayedMph) * Math.min(1, dtSec * 7);
+    nitroSpeed.textContent = `${Math.round(displayedMph)} MPH`;
+    nitroFill.style.width = `${nitroLevel.toFixed(1)}%`;
+    nitroHud.classList.toggle('boosting', isVanBoost);
+
     const needle = vehicleLayer.querySelector<SVGLineElement>('.van-speed-needle');
     if (needle) {
-      const targetDeg = isVanBoost ? 105 : isMoving ? 32 : -72;
+      const targetDeg = isVanBoost ? 108 : isMoving ? 34 : -72;
       needle.style.transform = `rotate(${targetDeg}deg)`;
     }
-    const thrustBar = vehicleLayer.querySelector<SVGRectElement>('.van-thrust-bar');
-    if (thrustBar) {
-      thrustBar.setAttribute('width', isVanBoost ? '48' : isMoving ? '26' : '12');
-      thrustBar.setAttribute('fill', isVanBoost ? '#ffbe0b' : '#ff006e');
-    }
 
-    // Rocket boost audio + FOV punch + screen shake
+    // Rocket boost audio
     if (isVanBoost && !lastBoostSoundActive) {
       sound.startRocketBoost();
       effects.triggerBurst('BOOST!', '#ff006e', 0.5, 0.28);
@@ -666,17 +687,22 @@ async function initApp(): Promise<void> {
     vehicleLayer.classList.toggle('is-moving', isMoving);
     vehicleLayer.classList.toggle('is-boosting', isVanBoost);
 
-    const targetScale = isVanBoost ? 1.07 : isAnyBoost ? 1.03 : 1;
-    svStage.style.transform = `scale(${targetScale})`;
+    // Decay punchy step FOV zoom
+    stepFovPunch = Math.max(0, stepFovPunch - dtSec * 0.22);
+    const boostScale = isVanBoost ? 1.05 : isAnyBoost ? 1.02 : 1;
+    svStage.style.transform = `scale(${(boostScale + stepFovPunch).toFixed(4)})`;
 
-    // Movement stepping along Street View link graph
+    // Stepping along Street View link graph
     const interval = isAnyBoost ? cfg.boostIntervalMs : cfg.stepIntervalMs;
     if (isMoving && now - lastStepTime >= interval) {
       lastStepTime = now;
       const direction: 1 | -1 = forward ? 1 : -1;
       const hops = isAnyBoost ? cfg.boostChainHops : cfg.chainHops;
 
-      // Play procedural mode SFX immediately for responsive game feel
+      if (direction === 1) {
+        pulseStepFeel(isVanBoost);
+      }
+
       switch (currentMode) {
         case 'walk':
           sound.playFootstep(isAnyBoost);
@@ -695,9 +721,9 @@ async function initApp(): Promise<void> {
       void engine.step(direction, hops);
     }
 
-    // Auto-cruise forward gently when holding Shift alone in Rocket Van
     if (isVanBoost && !isMoving && now - lastStepTime >= cfg.boostIntervalMs) {
       lastStepTime = now;
+      pulseStepFeel(true);
       void engine.step(1, cfg.boostChainHops);
     }
 

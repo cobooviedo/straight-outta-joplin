@@ -1,78 +1,101 @@
 import type { TraversalModeId } from './types';
 
 /**
- * Procedural SVG filter definitions applied to the live Street View layer.
- * - #filter-cartoon-classic: Cel-shaded posterization + crisp dark ink outlines
- * - #filter-heavy-comic: Stronger posterization + heavier ink edges
+ * Clean cel-shaded graphic-novel SVG filters (Crazy Taxi / Jet Set Radio vibe).
+ * Designed to keep skies naturally blue and asphalt clean — ZERO murky red/brown splotches.
  */
 export function createCartoonFilterDefs(): string {
   return `
   <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
     <defs>
-      <filter id="filter-cartoon-classic" color-interpolation-filters="sRGB">
-        <feColorMatrix type="saturate" values="1.48" in="SourceGraphic" result="sat"/>
-        <feComponentTransfer in="sat" result="poster">
-          <feFuncR type="discrete" tableValues="0.06 0.25 0.48 0.72 0.92 1"/>
-          <feFuncG type="discrete" tableValues="0.06 0.25 0.48 0.72 0.92 1"/>
-          <feFuncB type="discrete" tableValues="0.06 0.25 0.48 0.72 0.92 1"/>
-        </feComponentTransfer>
-        <feGaussianBlur in="SourceGraphic" stdDeviation="0.6" result="soft"/>
+      <!-- Cartoon Classic: bright vibrant cel look with gentle ink-edge crispness -->
+      <filter id="filter-cartoon-classic" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
+        <!-- Vibrance + tiny sunny warmth without muddying blues -->
+        <feColorMatrix
+          type="matrix"
+          in="SourceGraphic"
+          values="
+            1.04 0.01 0    0 0.01
+            0    1.03 0.01 0 0.005
+            0    0    1.06 0 0.01
+            0    0    0    1 0"
+          result="warm"
+        />
+        <feColorMatrix type="saturate" values="1.32" in="warm" result="vibrant"/>
+        <!-- Soft luminance-only edge hint -->
+        <feGaussianBlur in="SourceGraphic" stdDeviation="0.65" result="blur"/>
         <feConvolveMatrix
-          in="soft"
+          in="blur"
+          order="3"
+          kernelMatrix="0 -1 0 -1 4 -1 0 -1 0"
+          divisor="1"
+          bias="0"
+          preserveAlpha="true"
+          result="lap"
+        />
+        <feColorMatrix
+          type="matrix"
+          in="lap"
+          values="
+            0.299 0.587 0.114 0 0
+            0.299 0.587 0.114 0 0
+            0.299 0.587 0.114 0 0
+            0     0     0     1 0"
+          result="edgeLuma"
+        />
+        <!-- Clamp gently so flat skies stay 100% spotless white in the multiply mask -->
+        <feComponentTransfer in="edgeLuma" result="edgeSoft">
+          <feFuncR type="linear" slope="-1.35" intercept="1.08"/>
+          <feFuncG type="linear" slope="-1.35" intercept="1.08"/>
+          <feFuncB type="linear" slope="-1.35" intercept="1.08"/>
+        </feComponentTransfer>
+        <feComponentTransfer in="edgeSoft" result="edgeClamp">
+          <feFuncR type="table" tableValues="0.58 0.72 0.90 1 1 1"/>
+          <feFuncG type="table" tableValues="0.58 0.72 0.90 1 1 1"/>
+          <feFuncB type="table" tableValues="0.62 0.76 0.92 1 1 1"/>
+        </feComponentTransfer>
+        <feBlend mode="multiply" in="vibrant" in2="edgeClamp"/>
+      </filter>
+
+      <!-- Heavy Comic Ink: crisp dark outlines + clean 8-step cel shading -->
+      <filter id="filter-heavy-comic" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
+        <feColorMatrix type="saturate" values="1.48" in="SourceGraphic" result="sat"/>
+        <!-- Smooth 8-step tonal quantization preserves hues cleanly -->
+        <feComponentTransfer in="sat" result="cel">
+          <feFuncR type="table" tableValues="0.04 0.15 0.28 0.42 0.56 0.70 0.85 1"/>
+          <feFuncG type="table" tableValues="0.04 0.15 0.28 0.42 0.56 0.70 0.85 1"/>
+          <feFuncB type="table" tableValues="0.05 0.17 0.30 0.44 0.58 0.72 0.86 1"/>
+        </feComponentTransfer>
+        <!-- Crisp luminance ink lines (never turns sky dark) -->
+        <feGaussianBlur in="SourceGraphic" stdDeviation="0.5" result="blur"/>
+        <feConvolveMatrix
+          in="blur"
           order="3"
           kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1"
           preserveAlpha="true"
-          result="rawEdges"
+          result="lap"
         />
         <feColorMatrix
           type="matrix"
-          in="rawEdges"
+          in="lap"
           values="
-            0.3 0.3 0.3 0 0
-            0.3 0.3 0.3 0 0
-            0.3 0.3 0.3 0 0
-            0   0   0   1 0"
-          result="grayEdges"
+            0.299 0.587 0.114 0 0
+            0.299 0.587 0.114 0 0
+            0.299 0.587 0.114 0 0
+            0     0     0     1 0"
+          result="edgeLuma"
         />
-        <feComponentTransfer in="grayEdges" result="inkMask">
-          <feFuncR type="discrete" tableValues="1 1 0 0"/>
-          <feFuncG type="discrete" tableValues="1 1 0 0"/>
-          <feFuncB type="discrete" tableValues="1 1 0 0"/>
+        <feComponentTransfer in="edgeLuma" result="inkInv">
+          <feFuncR type="linear" slope="-2.4" intercept="1.24"/>
+          <feFuncG type="linear" slope="-2.4" intercept="1.24"/>
+          <feFuncB type="linear" slope="-2.4" intercept="1.24"/>
         </feComponentTransfer>
-        <feBlend mode="multiply" in="poster" in2="inkMask" result="inked"/>
-      </filter>
-
-      <filter id="filter-heavy-comic" color-interpolation-filters="sRGB">
-        <feColorMatrix type="saturate" values="1.78" in="SourceGraphic" result="sat"/>
-        <feComponentTransfer in="sat" result="poster">
-          <feFuncR type="discrete" tableValues="0.04 0.32 0.66 0.96"/>
-          <feFuncG type="discrete" tableValues="0.04 0.32 0.66 0.96"/>
-          <feFuncB type="discrete" tableValues="0.04 0.32 0.66 0.96"/>
+        <feComponentTransfer in="inkInv" result="inkCrisp">
+          <feFuncR type="table" tableValues="0.14 0.38 0.88 1 1 1"/>
+          <feFuncG type="table" tableValues="0.14 0.38 0.88 1 1 1"/>
+          <feFuncB type="table" tableValues="0.18 0.42 0.90 1 1 1"/>
         </feComponentTransfer>
-        <feGaussianBlur in="SourceGraphic" stdDeviation="0.4" result="soft"/>
-        <feConvolveMatrix
-          in="soft"
-          order="3"
-          kernelMatrix="-1.4 -1.4 -1.4 -1.4 11.2 -1.4 -1.4 -1.4 -1.4"
-          preserveAlpha="true"
-          result="rawEdges"
-        />
-        <feColorMatrix
-          type="matrix"
-          in="rawEdges"
-          values="
-            0.35 0.35 0.35 0 0
-            0.35 0.35 0.35 0 0
-            0.35 0.35 0.35 0 0
-            0    0    0    1 0"
-          result="grayEdges"
-        />
-        <feComponentTransfer in="grayEdges" result="inkMask">
-          <feFuncR type="discrete" tableValues="1 0 0 0"/>
-          <feFuncG type="discrete" tableValues="1 0 0 0"/>
-          <feFuncB type="discrete" tableValues="1 0 0 0"/>
-        </feComponentTransfer>
-        <feBlend mode="multiply" in="poster" in2="inkMask" result="inked"/>
+        <feBlend mode="multiply" in="cel" in2="inkCrisp"/>
       </filter>
     </defs>
   </svg>`;
@@ -107,7 +130,9 @@ export function getModeIconSvg(mode: TraversalModeId): string {
   }
 }
 
-export function getUiIconSvg(name: 'map' | 'clock' | 'filter' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset'): string {
+export function getUiIconSvg(
+  name: 'map' | 'clock' | 'filter' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset',
+): string {
   switch (name) {
     case 'map':
       return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linejoin="round"/></svg>`;
@@ -133,235 +158,239 @@ export function getUiIconSvg(name: 'map' | 'clock' | 'filter' | 'sound-on' | 'so
 export function getVehicleOverlaySvg(mode: TraversalModeId): string {
   switch (mode) {
     case 'walk':
-      return `<svg class="vehicle-svg vehicle-walk" viewBox="0 0 1200 420" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-        <g class="walk-hand walk-hand-left">
-          <path d="M120 430 L175 290 C192 252 246 250 264 286 L305 430 Z" fill="#3a86ff" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
-          <ellipse cx="218" cy="282" rx="34" ry="26" fill="#f7c8a0" stroke="#111111" stroke-width="7"/>
-          <path d="M196 290 Q218 308 242 292" stroke="#111111" stroke-width="5" fill="none" stroke-linecap="round"/>
-        </g>
-        <g class="walk-hand walk-hand-right">
-          <path d="M895 430 L936 286 C954 250 1008 252 1025 290 L1080 430 Z" fill="#3a86ff" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
-          <ellipse cx="982" cy="282" rx="34" ry="26" fill="#f7c8a0" stroke="#111111" stroke-width="7"/>
-          <path d="M958 292 Q982 308 1004 290" stroke="#111111" stroke-width="5" fill="none" stroke-linecap="round"/>
-        </g>
-        <!-- Subtle sneaker toe peek on cadence -->
-        <g class="walk-shoe">
-          <path d="M510 432 C518 378 560 364 600 368 C640 372 678 386 686 432 Z" fill="#ff006e" stroke="#111111" stroke-width="8"/>
-          <path d="M512 414 L684 414" stroke="#ffffff" stroke-width="10"/>
-          <path d="M565 376 L585 398 M602 374 L620 398" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
-        </g>
-      </svg>`;
+      return `<div class="vehicle-ground-wrap">
+        <svg class="vehicle-svg vehicle-walk" viewBox="0 0 1200 280" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+          <g class="walk-hand walk-hand-left">
+            <path d="M145 290 L195 162 C210 128 260 126 276 160 L312 290 Z" fill="#3a86ff" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
+            <ellipse cx="234" cy="156" rx="30" ry="22" fill="#f7c8a0" stroke="#111111" stroke-width="7"/>
+          </g>
+          <g class="walk-hand walk-hand-right">
+            <path d="M888 290 L924 160 C940 126 990 128 1005 162 L1055 290 Z" fill="#3a86ff" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
+            <ellipse cx="966" cy="156" rx="30" ry="22" fill="#f7c8a0" stroke="#111111" stroke-width="7"/>
+          </g>
+          <g class="walk-shoe">
+            <path d="M518 288 C526 238 566 226 600 230 C636 234 672 246 680 288 Z" fill="#ff006e" stroke="#111111" stroke-width="8"/>
+            <path d="M520 272 L678 272" stroke="#ffffff" stroke-width="9"/>
+          </g>
+        </svg>
+      </div>`;
 
     case 'scooter':
-      return `<svg class="vehicle-svg vehicle-scooter" viewBox="0 0 1200 440" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-        <defs>
-          <linearGradient id="scooterMetal" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#8ecae6"/>
-            <stop offset="50%" stop-color="#e8f7ff"/>
-            <stop offset="100%" stop-color="#219ebc"/>
-          </linearGradient>
-        </defs>
-        <g class="scooter-rig">
-          <!-- Deck peek -->
-          <polygon points="520,442 560,368 640,368 680,442" fill="#ffbe0b" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
-          <line x1="600" y1="376" x2="600" y2="440" stroke="#111111" stroke-width="6" stroke-dasharray="10 8"/>
-          <!-- Vertical steering column -->
-          <rect x="576" y="162" width="48" height="232" rx="12" fill="url(#scooterMetal)" stroke="#111111" stroke-width="8"/>
-          <rect x="562" y="294" width="76" height="28" rx="8" fill="#fb5607" stroke="#111111" stroke-width="7"/>
-          <circle cx="600" cy="308" r="7" fill="#ffffff" stroke="#111111" stroke-width="4"/>
-          <!-- T-bar crossbar -->
-          <rect x="275" y="140" width="650" height="44" rx="18" fill="url(#scooterMetal)" stroke="#111111" stroke-width="8"/>
-          <!-- Left ribbed rubber grip -->
-          <rect x="195" y="132" width="168" height="60" rx="22" fill="#00bbf9" stroke="#111111" stroke-width="8"/>
-          <path d="M225 138 v48 M250 138 v48 M275 138 v48 M300 138 v48 M325 138 v48" stroke="#111111" stroke-width="5"/>
-          <!-- Right ribbed rubber grip -->
-          <rect x="837" y="132" width="168" height="60" rx="22" fill="#00bbf9" stroke="#111111" stroke-width="8"/>
-          <path d="M875 138 v48 M900 138 v48 M925 138 v48 M950 138 v48 M975 138 v48" stroke="#111111" stroke-width="5"/>
-          <!-- Center stem badge -->
-          <rect x="546" y="128" width="108" height="66" rx="16" fill="#ff006e" stroke="#111111" stroke-width="8"/>
-          <text x="600" y="170" text-anchor="middle" fill="#ffbe0b" font-family="Impact, Arial Black, sans-serif" font-size="30" stroke="#111111" stroke-width="2">JPLN</text>
-          <!-- Cartoon hands holding grips -->
-          <ellipse cx="290" cy="164" rx="52" ry="42" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
-          <ellipse cx="910" cy="164" rx="52" ry="42" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
-        </g>
-      </svg>`;
+      return `<div class="vehicle-ground-wrap">
+        <svg class="vehicle-svg vehicle-scooter" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="scooterMetal" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#8ecae6"/>
+              <stop offset="50%" stop-color="#f1faff"/>
+              <stop offset="100%" stop-color="#219ebc"/>
+            </linearGradient>
+          </defs>
+          <g class="scooter-rig">
+            <polygon points="532,324 566,262 634,262 668,324" fill="#ffbe0b" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
+            <line x1="600" y1="270" x2="600" y2="322" stroke="#111111" stroke-width="5" stroke-dasharray="9 7"/>
+            <rect x="578" y="88" width="44" height="190" rx="12" fill="url(#scooterMetal)" stroke="#111111" stroke-width="8"/>
+            <rect x="564" y="198" width="72" height="24" rx="7" fill="#fb5607" stroke="#111111" stroke-width="6"/>
+            <rect x="290" y="68" width="620" height="40" rx="16" fill="url(#scooterMetal)" stroke="#111111" stroke-width="8"/>
+            <rect x="210" y="60" width="160" height="56" rx="20" fill="#00bbf9" stroke="#111111" stroke-width="8"/>
+            <path d="M240 66 v44 M265 66 v44 M290 66 v44 M315 66 v44 M340 66 v44" stroke="#111111" stroke-width="5"/>
+            <rect x="830" y="60" width="160" height="56" rx="20" fill="#00bbf9" stroke="#111111" stroke-width="8"/>
+            <path d="M860 66 v44 M885 66 v44 M910 66 v44 M935 66 v44 M960 66 v44" stroke="#111111" stroke-width="5"/>
+            <rect x="548" y="56" width="104" height="62" rx="14" fill="#ff006e" stroke="#111111" stroke-width="8"/>
+            <text x="600" y="96" text-anchor="middle" fill="#ffbe0b" font-family="Impact, Arial Black, sans-serif" font-size="28" stroke="#111111" stroke-width="1.5">JPLN</text>
+            <ellipse cx="304" cy="90" rx="46" ry="38" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
+            <ellipse cx="896" cy="90" rx="46" ry="38" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
+          </g>
+        </svg>
+      </div>`;
 
     case 'bike':
-      return `<svg class="vehicle-svg vehicle-bike" viewBox="0 0 1200 440" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-        <defs>
-          <linearGradient id="chromeBar" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffffff"/>
-            <stop offset="48%" stop-color="#cbd5e1"/>
-            <stop offset="100%" stop-color="#64748b"/>
-          </linearGradient>
-          <radialGradient id="brassBell" cx="38%" cy="32%" r="65%">
-            <stop offset="0%" stop-color="#fff3b0"/>
-            <stop offset="55%" stop-color="#ffbe0b"/>
-            <stop offset="100%" stop-color="#d97706"/>
-          </radialGradient>
-        </defs>
-        <g class="bike-rig">
-          <!-- Front basket top rim glimpse -->
-          <path d="M430 330 Q600 286 770 330 L795 442 L405 442 Z" fill="rgba(166, 114, 52, 0.22)" stroke="#5c3a16" stroke-width="7"/>
-          <path d="M430 330 L770 330 M420 375 L780 375 M490 318 L480 442 M560 306 L556 442 M640 306 L644 442 M710 318 L720 442" stroke="#5c3a16" stroke-width="4" opacity="0.65"/>
-          <!-- Cruiser handlebar swept arc -->
-          <path d="M120 278 C210 218 330 162 490 174 L600 184 L710 174 C870 162 990 218 1080 278" fill="none" stroke="#111111" stroke-width="50" stroke-linecap="round"/>
-          <path d="M120 278 C210 218 330 162 490 174 L600 184 L710 174 C870 162 990 218 1080 278" fill="none" stroke="url(#chromeBar)" stroke-width="34" stroke-linecap="round"/>
-          <!-- Center stem -->
-          <path d="M566 178 L634 178 L624 316 L576 316 Z" fill="url(#chromeBar)" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
-          <circle cx="600" cy="208" r="14" fill="#ff006e" stroke="#111111" stroke-width="6"/>
-          <!-- Brake levers -->
-          <path d="M350 202 C310 238 258 266 205 274" fill="none" stroke="#111111" stroke-width="14" stroke-linecap="round"/>
-          <path d="M350 202 C310 238 258 266 205 274" fill="none" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/>
-          <path d="M850 202 C890 238 942 266 995 274" fill="none" stroke="#111111" stroke-width="14" stroke-linecap="round"/>
-          <path d="M850 202 C890 238 942 266 995 274" fill="none" stroke="#e2e8f0" stroke-width="6" stroke-linecap="round"/>
-          <!-- Grip tape / leather grips -->
-          <path d="M110 284 C162 248 214 222 272 204" fill="none" stroke="#7f3f1d" stroke-width="48" stroke-linecap="round"/>
-          <path d="M110 284 C162 248 214 222 272 204" fill="none" stroke="#a85729" stroke-width="34" stroke-linecap="round" stroke-dasharray="14 10"/>
-          <path d="M1090 284 C1038 248 986 222 928 204" fill="none" stroke="#7f3f1d" stroke-width="48" stroke-linecap="round"/>
-          <path d="M1090 284 C1038 248 986 222 928 204" fill="none" stroke="#a85729" stroke-width="34" stroke-linecap="round" stroke-dasharray="14 10"/>
-          <!-- Shiny Brass Bike Bell (Space) -->
-          <g class="bike-bell" transform="translate(425 148)">
-            <ellipse cx="0" cy="0" rx="36" ry="30" fill="url(#brassBell)" stroke="#111111" stroke-width="7"/>
-            <ellipse cx="-10" cy="-10" rx="10" ry="6" fill="#ffffff" opacity="0.75"/>
-            <circle cx="0" cy="-2" r="5" fill="#111111"/>
-            <path d="M32 6 L54 14" stroke="#111111" stroke-width="8" stroke-linecap="round"/>
-            <circle cx="55" cy="14" r="6" fill="#ff006e" stroke="#111111" stroke-width="4"/>
+      return `<div class="vehicle-ground-wrap">
+        <svg class="vehicle-svg vehicle-bike" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+          <defs>
+            <linearGradient id="chromeBar" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="48%" stop-color="#cbd5e1"/>
+              <stop offset="100%" stop-color="#64748b"/>
+            </linearGradient>
+            <radialGradient id="brassBell" cx="38%" cy="32%" r="65%">
+              <stop offset="0%" stop-color="#fff3b0"/>
+              <stop offset="55%" stop-color="#ffbe0b"/>
+              <stop offset="100%" stop-color="#d97706"/>
+            </radialGradient>
+          </defs>
+          <g class="bike-rig">
+            <path d="M442 230 Q600 192 758 230 L780 324 L420 324 Z" fill="rgba(166, 114, 52, 0.24)" stroke="#5c3a16" stroke-width="6"/>
+            <path d="M442 230 L758 230 M430 272 L770 272 M505 218 L496 324 M600 212 L600 324 M695 218 L704 324" stroke="#5c3a16" stroke-width="4" opacity="0.68"/>
+            <path d="M145 186 C230 132 342 82 496 92 L600 100 L704 92 C858 82 970 132 1055 186" fill="none" stroke="#111111" stroke-width="46" stroke-linecap="round"/>
+            <path d="M145 186 C230 132 342 82 496 92 L600 100 L704 92 C858 82 970 132 1055 186" fill="none" stroke="url(#chromeBar)" stroke-width="32" stroke-linecap="round"/>
+            <path d="M570 96 L630 96 L622 222 L578 222 Z" fill="url(#chromeBar)" stroke="#111111" stroke-width="8" stroke-linejoin="round"/>
+            <circle cx="600" cy="126" r="13" fill="#ff006e" stroke="#111111" stroke-width="6"/>
+            <path d="M358 118 C320 150 272 174 222 182" fill="none" stroke="#111111" stroke-width="13" stroke-linecap="round"/>
+            <path d="M358 118 C320 150 272 174 222 182" fill="none" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+            <path d="M842 118 C880 150 928 174 978 182" fill="none" stroke="#111111" stroke-width="13" stroke-linecap="round"/>
+            <path d="M842 118 C880 150 928 174 978 182" fill="none" stroke="#e2e8f0" stroke-width="5" stroke-linecap="round"/>
+            <path d="M135 192 C182 158 232 134 288 118" fill="none" stroke="#7f3f1d" stroke-width="44" stroke-linecap="round"/>
+            <path d="M135 192 C182 158 232 134 288 118" fill="none" stroke="#a85729" stroke-width="30" stroke-linecap="round" stroke-dasharray="14 10"/>
+            <path d="M1065 192 C1018 158 968 134 912 118" fill="none" stroke="#7f3f1d" stroke-width="44" stroke-linecap="round"/>
+            <path d="M1065 192 C1018 158 968 134 912 118" fill="none" stroke="#a85729" stroke-width="30" stroke-linecap="round" stroke-dasharray="14 10"/>
+            <g class="bike-bell" transform="translate(435 66)">
+              <ellipse cx="0" cy="0" rx="34" ry="28" fill="url(#brassBell)" stroke="#111111" stroke-width="7"/>
+              <ellipse cx="-10" cy="-9" rx="9" ry="5" fill="#ffffff" opacity="0.75"/>
+              <circle cx="0" cy="-2" r="4.5" fill="#111111"/>
+              <path d="M30 5 L50 13" stroke="#111111" stroke-width="7" stroke-linecap="round"/>
+              <circle cx="51" cy="13" r="5.5" fill="#ff006e" stroke="#111111" stroke-width="3.5"/>
+            </g>
+            <ellipse cx="232" cy="144" rx="44" ry="35" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
+            <ellipse cx="968" cy="144" rx="44" ry="35" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
           </g>
-          <!-- Hands -->
-          <ellipse cx="215" cy="232" rx="48" ry="38" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
-          <ellipse cx="985" cy="232" rx="48" ry="38" fill="#f7c8a0" stroke="#111111" stroke-width="8"/>
-        </g>
-      </svg>`;
+        </svg>
+      </div>`;
 
     case 'van':
-      return `<svg class="vehicle-svg vehicle-van" viewBox="0 0 1200 470" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
-        <defs>
-          <!-- Psychedelic Tie-Dye Dashboard Pattern -->
-          <radialGradient id="tieDye1" cx="22%" cy="48%" r="48%">
-            <stop offset="0%" stop-color="#ffbe0b"/>
-            <stop offset="32%" stop-color="#ff006e"/>
-            <stop offset="62%" stop-color="#8338ec"/>
-            <stop offset="100%" stop-color="#3a86ff"/>
-          </radialGradient>
-          <radialGradient id="tieDye2" cx="78%" cy="44%" r="44%">
-            <stop offset="0%" stop-color="#00f5d4"/>
-            <stop offset="35%" stop-color="#ffbe0b"/>
-            <stop offset="72%" stop-color="#fb5607"/>
-            <stop offset="100%" stop-color="rgba(131,56,236,0.2)"/>
-          </radialGradient>
-          <linearGradient id="rocketSilver" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stop-color="#475569"/>
-            <stop offset="28%" stop-color="#e2e8f0"/>
-            <stop offset="48%" stop-color="#ffffff"/>
-            <stop offset="72%" stop-color="#cbd5e1"/>
-            <stop offset="100%" stop-color="#334155"/>
-          </linearGradient>
-          <linearGradient id="windshieldTrim" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#334155"/>
-            <stop offset="100%" stop-color="#0f172a"/>
-          </linearGradient>
-        </defs>
+      return `<div class="van-cockpit">
+        <!-- Top Roof Header & Tinted Sun-Visor Strip (edge-to-edge) -->
+        <div class="van-roof-header">
+          <div class="van-visor-strip"></div>
+          <div class="van-mirror-mount">
+            <svg class="van-mirror-svg" viewBox="0 0 280 185" aria-hidden="true">
+              <rect x="130" y="0" width="20" height="22" rx="4" fill="#1f2937" stroke="#09090b" stroke-width="4"/>
+              <rect x="58" y="16" width="164" height="44" rx="14" fill="#1e293b" stroke="#09090b" stroke-width="6"/>
+              <rect x="68" y="24" width="144" height="28" rx="9" fill="#0f172a"/>
+              <line x1="84" y1="30" x2="122" y2="48" stroke="rgba(0,245,212,0.35)" stroke-width="6" stroke-linecap="round"/>
+              <line x1="112" y1="28" x2="138" y2="48" stroke="rgba(255,190,11,0.28)" stroke-width="4" stroke-linecap="round"/>
+              <!-- Swaying fuzzy dice + daisy air freshener -->
+              <g class="van-hanger" transform="translate(140 58)">
+                <line x1="0" y1="0" x2="-14" y2="44" stroke="#111111" stroke-width="3"/>
+                <line x1="0" y1="0" x2="16" y2="54" stroke="#111111" stroke-width="3"/>
+                <!-- Fuzzy Pink Die -->
+                <g transform="translate(-26 42) rotate(-10)">
+                  <rect x="-15" y="-15" width="30" height="30" rx="7" fill="#ff006e" stroke="#111111" stroke-width="4"/>
+                  <circle cx="-6" cy="-6" r="3" fill="#fffdf5"/>
+                  <circle cx="6" cy="6" r="3" fill="#fffdf5"/>
+                  <circle cx="0" cy="0" r="3" fill="#fffdf5"/>
+                </g>
+                <!-- Daisy Air Freshener -->
+                <g transform="translate(18 68)">
+                  <circle cx="0" cy="-12" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+                  <circle cx="11" cy="-3.5" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+                  <circle cx="7" cy="9.5" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+                  <circle cx="-7" cy="9.5" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+                  <circle cx="-11" cy="-3.5" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
+                  <circle cx="0" cy="0" r="6.5" fill="#ffbe0b" stroke="#111111" stroke-width="3"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>
 
-        <!-- Giant Silver Rocket Nosecone out front over the hood -->
-        <g class="van-rocket-nose">
-          <!-- Hood base -->
-          <path d="M350 282 C460 228 740 228 850 282 L885 330 L315 330 Z" fill="#ff006e" stroke="#111111" stroke-width="8"/>
-          <path d="M380 284 C475 246 725 246 820 284" fill="none" stroke="#ffbe0b" stroke-width="10"/>
-          <!-- Rocket tail fins -->
-          <polygon points="505,274 445,288 475,205 538,236" fill="#ff006e" stroke="#111111" stroke-width="7" stroke-linejoin="round"/>
-          <polygon points="695,274 755,288 725,205 662,236" fill="#ff006e" stroke="#111111" stroke-width="7" stroke-linejoin="round"/>
-          <!-- Rocket silver fuselage & nosecone -->
-          <path d="M510 278 C516 186 552 106 600 44 C648 106 684 186 690 278 Z" fill="url(#rocketSilver)" stroke="#111111" stroke-width="9" stroke-linejoin="round"/>
-          <!-- Red retro racing stripes -->
-          <path d="M532 232 Q600 214 668 232" fill="none" stroke="#ff006e" stroke-width="18"/>
-          <path d="M558 168 Q600 156 642 168" fill="none" stroke="#ffbe0b" stroke-width="14"/>
-          <path d="M582 92 Q600 84 618 92" fill="none" stroke="#ff006e" stroke-width="10"/>
-          <!-- Porthole rivet window -->
-          <circle cx="600" cy="196" r="21" fill="#00f5d4" stroke="#111111" stroke-width="7"/>
-          <ellipse cx="593" cy="189" rx="7" ry="5" fill="#ffffff" opacity="0.8"/>
-          <!-- Nose tip chrome spike -->
-          <line x1="600" y1="44" x2="600" y2="12" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
-          <circle cx="600" cy="12" r="8" fill="#ffbe0b" stroke="#111111" stroke-width="5"/>
-        </g>
+        <!-- Full-height Left & Right A-Pillars anchored cleanly to viewport corners -->
+        <svg class="van-pillar van-pillar-left" viewBox="0 0 110 1000" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 0 L42 0 L108 1000 L0 1000 Z" fill="#1e2230" stroke="#09090b" stroke-width="6"/>
+          <path d="M22 0 L34 0 L92 1000 L76 1000 Z" fill="#32384f" opacity="0.65"/>
+          <path d="M0 190 L52 190" stroke="#ffbe0b" stroke-width="5" opacity="0.45"/>
+        </svg>
+        <svg class="van-pillar van-pillar-right" viewBox="0 0 110 1000" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M68 0 L110 0 L110 1000 L2 1000 Z" fill="#1e2230" stroke="#09090b" stroke-width="6"/>
+          <path d="M76 0 L88 0 L34 1000 L18 1000 Z" fill="#32384f" opacity="0.65"/>
+          <path d="M58 190 L110 190" stroke="#00f5d4" stroke-width="5" opacity="0.45"/>
+        </svg>
 
-        <!-- Dangling daisy air freshener (top windshield swing) -->
-        <g class="van-daisy" transform="translate(600 0)">
-          <line x1="0" y1="0" x2="0" y2="62" stroke="#111111" stroke-width="3"/>
-          <g transform="translate(0 72)">
-            <circle cx="0" cy="-14" r="9" fill="#ffffff" stroke="#111111" stroke-width="3"/>
-            <circle cx="13" cy="-4" r="9" fill="#ffffff" stroke="#111111" stroke-width="3"/>
-            <circle cx="8" cy="11" r="9" fill="#ffffff" stroke="#111111" stroke-width="3"/>
-            <circle cx="-8" cy="11" r="9" fill="#ffffff" stroke="#111111" stroke-width="3"/>
-            <circle cx="-13" cy="-4" r="9" fill="#ffffff" stroke="#111111" stroke-width="3"/>
-            <circle cx="0" cy="0" r="8" fill="#ffbe0b" stroke="#111111" stroke-width="3"/>
-          </g>
-        </g>
+        <!-- Low-Profile Bottom Dashboard + Silver Rocket Nosecone (70%+ open windshield!) -->
+        <div class="van-dash-wrap">
+          <svg class="van-dash-svg" viewBox="0 0 1600 340" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+            <defs>
+              <radialGradient id="tieDye1" cx="24%" cy="54%" r="50%">
+                <stop offset="0%" stop-color="#ffbe0b"/>
+                <stop offset="30%" stop-color="#ff006e"/>
+                <stop offset="62%" stop-color="#8338ec"/>
+                <stop offset="100%" stop-color="#3a86ff"/>
+              </radialGradient>
+              <radialGradient id="tieDye2" cx="76%" cy="52%" r="44%">
+                <stop offset="0%" stop-color="#00f5d4"/>
+                <stop offset="36%" stop-color="#ffbe0b"/>
+                <stop offset="72%" stop-color="#fb5607"/>
+                <stop offset="100%" stop-color="rgba(131,56,236,0.18)"/>
+              </radialGradient>
+              <linearGradient id="rocketSilver" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#475569"/>
+                <stop offset="28%" stop-color="#e2e8f0"/>
+                <stop offset="50%" stop-color="#ffffff"/>
+                <stop offset="72%" stop-color="#cbd5e1"/>
+                <stop offset="100%" stop-color="#334155"/>
+              </linearGradient>
+            </defs>
 
-        <!-- Windshield A-pillars -->
-        <path d="M0 0 L84 0 L132 292 L0 320 Z" fill="url(#windshieldTrim)" stroke="#111111" stroke-width="8"/>
-        <path d="M1200 0 L1116 0 L1068 292 L1200 320 Z" fill="url(#windshieldTrim)" stroke="#111111" stroke-width="8"/>
+            <g class="van-bounce-group">
+              <!-- Silver Rocket Nosecone jutting over the low hood -->
+              <g class="van-rocket-nose">
+                <path d="M565 186 C680 144 920 144 1035 186 L1068 220 L532 220 Z" fill="#ff006e" stroke="#111111" stroke-width="7"/>
+                <path d="M598 186 C695 156 905 156 1002 186" fill="none" stroke="#ffbe0b" stroke-width="8"/>
+                <!-- Rocket fins -->
+                <polygon points="732,174 684,186 708,118 756,144" fill="#ff006e" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+                <polygon points="868,174 916,186 892,118 844,144" fill="#ff006e" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+                <!-- Silver nose fuselage -->
+                <path d="M735 178 C742 108 768 58 800 18 C832 58 858 108 865 178 Z" fill="url(#rocketSilver)" stroke="#111111" stroke-width="7" stroke-linejoin="round"/>
+                <path d="M750 144 Q800 130 850 144" fill="none" stroke="#ff006e" stroke-width="13"/>
+                <path d="M768 100 Q800 90 832 100" fill="none" stroke="#ffbe0b" stroke-width="10"/>
+                <circle cx="800" cy="122" r="14" fill="#00f5d4" stroke="#111111" stroke-width="5"/>
+                <ellipse cx="795" cy="117" rx="4.5" ry="3.2" fill="#ffffff" opacity="0.85"/>
+                <line x1="800" y1="18" x2="800" y2="2" stroke="#111111" stroke-width="7" stroke-linecap="round"/>
+                <circle cx="800" cy="4" r="5" fill="#ffbe0b" stroke="#111111" stroke-width="3"/>
+              </g>
 
-        <!-- Tie-Dye Hippy Dashboard -->
-        <g class="van-dashboard">
-          <path d="M0 302 C260 250 940 250 1200 302 L1200 472 L0 472 Z" fill="url(#tieDye1)" stroke="#111111" stroke-width="10"/>
-          <path d="M0 302 C260 250 940 250 1200 302 L1200 472 L0 472 Z" fill="url(#tieDye2)" opacity="0.68"/>
-          <!-- Groovy wavy stripes -->
-          <path d="M0 332 Q180 286 360 322 T720 318 T1080 326 L1200 312" fill="none" stroke="#ffbe0b" stroke-width="10" opacity="0.88"/>
-          <path d="M0 358 Q220 398 440 344 T880 364 T1200 342" fill="none" stroke="#00f5d4" stroke-width="8" opacity="0.8"/>
+              <!-- Low Tie-Dye Dash Hull (spans edge-to-edge) -->
+              <path d="M-20 212 C340 166 1260 166 1620 212 L1620 350 L-20 350 Z" fill="#181b28" stroke="#09090b" stroke-width="8"/>
+              <path d="M-20 226 C340 182 1260 182 1620 226 L1620 350 L-20 350 Z" fill="url(#tieDye1)" stroke="#111111" stroke-width="7"/>
+              <path d="M-20 226 C340 182 1260 182 1620 226 L1620 350 L-20 350 Z" fill="url(#tieDye2)" opacity="0.65"/>
+              <path d="M-10 250 Q260 212 520 242 T1060 236 T1610 246" fill="none" stroke="#ffbe0b" stroke-width="7" opacity="0.85"/>
+              <path d="M-10 274 Q320 302 640 258 T1260 272 T1610 262" fill="none" stroke="#00f5d4" stroke-width="5" opacity="0.82"/>
 
-          <!-- Center Peace Sign Emblem -->
-          <g transform="translate(600 358)">
-            <circle cx="0" cy="0" r="46" fill="#ffbe0b" stroke="#111111" stroke-width="8"/>
-            <line x1="0" y1="-44" x2="0" y2="44" stroke="#111111" stroke-width="8"/>
-            <line x1="0" y1="2" x2="-31" y2="31" stroke="#111111" stroke-width="8"/>
-            <line x1="0" y1="2" x2="31" y2="31" stroke="#111111" stroke-width="8"/>
-          </g>
+              <!-- Peace Sign Emblem (center dash) -->
+              <g transform="translate(800 256)">
+                <circle cx="0" cy="0" r="32" fill="#ffbe0b" stroke="#111111" stroke-width="6"/>
+                <line x1="0" y1="-30" x2="0" y2="30" stroke="#111111" stroke-width="6"/>
+                <line x1="0" y1="2" x2="-22" y2="22" stroke="#111111" stroke-width="6"/>
+                <line x1="0" y1="2" x2="22" y2="22" stroke="#111111" stroke-width="6"/>
+              </g>
 
-          <!-- Groovy Route 66 dash sticker -->
-          <g transform="translate(838 352) rotate(-6)">
-            <path d="M-28 -26 h56 v34 l-28 24 l-28 -24 z" fill="#ffffff" stroke="#111111" stroke-width="5"/>
-            <text x="0" y="-6" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="13" fill="#111111">US</text>
-            <text x="0" y="14" text-anchor="middle" font-family="Impact, sans-serif" font-size="22" fill="#ff006e">66</text>
-          </g>
+              <!-- Route 66 Sticker (right-of-center) -->
+              <g transform="translate(1032 252) rotate(-7)">
+                <path d="M-22 -20 h44 v26 l-22 18 l-22 -18 z" fill="#ffffff" stroke="#111111" stroke-width="4.5"/>
+                <text x="0" y="-5" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="10" fill="#111111">US</text>
+                <text x="0" y="12" text-anchor="middle" font-family="Impact, sans-serif" font-size="18" fill="#ff006e">66</text>
+              </g>
 
-          <!-- Steering wheel & Speedometer pod (left side) -->
-          <g transform="translate(325 385)">
-            <!-- Retro speedometer dial -->
-            <circle cx="0" cy="-76" r="44" fill="#111827" stroke="#111111" stroke-width="7"/>
-            <circle cx="0" cy="-76" r="35" fill="#1e293b" stroke="#00f5d4" stroke-width="3"/>
-            <path d="M-24 -64 A28 28 0 1 1 24 -64" fill="none" stroke="#ffbe0b" stroke-width="5" stroke-dasharray="6 5"/>
-            <line class="van-speed-needle" x1="0" y1="-76" x2="0" y2="-104" stroke="#ff006e" stroke-width="5" stroke-linecap="round"/>
-            <circle cx="0" cy="-76" r="7" fill="#ffbe0b"/>
-            <!-- Steering wheel -->
-            <g class="van-wheel">
-              <circle cx="0" cy="40" r="106" fill="none" stroke="#111111" stroke-width="30"/>
-              <circle cx="0" cy="40" r="106" fill="none" stroke="#fb5607" stroke-width="16"/>
-              <line x1="-100" y1="40" x2="100" y2="40" stroke="#111111" stroke-width="24"/>
-              <line x1="-100" y1="40" x2="100" y2="40" stroke="#ffbe0b" stroke-width="12"/>
-              <line x1="0" y1="40" x2="0" y2="140" stroke="#111111" stroke-width="24"/>
-              <circle cx="0" cy="40" r="30" fill="#8338ec" stroke="#111111" stroke-width="8"/>
-              <circle cx="0" cy="40" r="12" fill="#00f5d4" stroke="#111111" stroke-width="5"/>
+              <!-- Lava Lamp glow ornament (right dash) -->
+              <g transform="translate(1152 222)">
+                <rect x="-15" y="10" width="30" height="20" rx="5" fill="#1e293b" stroke="#111111" stroke-width="4"/>
+                <path d="M-11 10 L-6 -44 L6 -44 L11 10 Z" fill="#8338ec" stroke="#111111" stroke-width="4.5"/>
+                <circle cx="-1" cy="-14" r="5" fill="#ffbe0b"/>
+                <circle cx="3" cy="-29" r="4" fill="#00f5d4"/>
+                <polygon points="-8,-44 8,-44 4,-54 -4,-54" fill="#1e293b" stroke="#111111" stroke-width="3.5"/>
+              </g>
+
+              <!-- Left Analog Speedometer + Steering Wheel (clear of bottom docks!) -->
+              <g transform="translate(470 264)">
+                <!-- Analog dial -->
+                <circle cx="0" cy="-64" r="36" fill="#0f172a" stroke="#111111" stroke-width="6"/>
+                <circle cx="0" cy="-64" r="28" fill="#1e293b" stroke="#00f5d4" stroke-width="2.5"/>
+                <path d="M-19 -54 A22 22 0 1 1 19 -54" fill="none" stroke="#ffbe0b" stroke-width="4" stroke-dasharray="5 4"/>
+                <line class="van-speed-needle" x1="0" y1="-64" x2="0" y2="-86" stroke="#ff006e" stroke-width="4.5" stroke-linecap="round"/>
+                <circle cx="0" cy="-64" r="5.5" fill="#ffbe0b"/>
+                <!-- Rotating Wheel -->
+                <g class="van-wheel">
+                  <circle cx="0" cy="40" r="88" fill="none" stroke="#111111" stroke-width="26"/>
+                  <circle cx="0" cy="40" r="88" fill="none" stroke="#fb5607" stroke-width="14"/>
+                  <line x1="-82" y1="40" x2="82" y2="40" stroke="#111111" stroke-width="20"/>
+                  <line x1="-82" y1="40" x2="82" y2="40" stroke="#ffbe0b" stroke-width="10"/>
+                  <line x1="0" y1="40" x2="0" y2="124" stroke="#111111" stroke-width="20"/>
+                  <circle cx="0" cy="40" r="25" fill="#8338ec" stroke="#111111" stroke-width="7"/>
+                  <circle cx="0" cy="40" r="10" fill="#00f5d4" stroke="#111111" stroke-width="4"/>
+                </g>
+              </g>
             </g>
-          </g>
-
-          <!-- Lava Lamp glow knob (right dash) -->
-          <g transform="translate(972 346)">
-            <rect x="-18" y="8" width="36" height="22" rx="6" fill="#334155" stroke="#111111" stroke-width="5"/>
-            <path d="M-12 8 L-7 -48 L7 -48 L12 8 Z" fill="#8338ec" stroke="#111111" stroke-width="5"/>
-            <circle cx="-1" cy="-16" r="6" fill="#ffbe0b"/>
-            <circle cx="3" cy="-32" r="4.5" fill="#00f5d4"/>
-            <polygon points="-9,-48 9,-48 5,-60 -5,-60" fill="#334155" stroke="#111111" stroke-width="4"/>
-          </g>
-
-          <!-- Boost flame indicator gauge -->
-          <g transform="translate(476 356)">
-            <rect x="-34" y="-22" width="68" height="44" rx="12" fill="#111827" stroke="#111111" stroke-width="6"/>
-            <text x="0" y="-4" text-anchor="middle" fill="#00f5d4" font-family="Impact, sans-serif" font-size="13" letter-spacing="1">THRUST</text>
-            <rect x="-24" y="4" width="48" height="10" rx="5" fill="#334155"/>
-            <rect class="van-thrust-bar" x="-24" y="4" width="14" height="10" rx="5" fill="#ff006e"/>
-          </g>
-        </g>
-      </svg>`;
+          </svg>
+        </div>
+      </div>`;
   }
 }

@@ -1,0 +1,863 @@
+:root {
+  --ink: #111111;
+  --paper: #fffdf5;
+  --sun: #ffbe0b;
+  --hot: #ff006e;
+  --sky: #00bbf9;
+  --mint: #00f5d4;
+  --leaf: #38b000;
+  --grape: #8338ec;
+  --orange: #fb5607;
+  --font-display: 'Impact', 'Arial Black', system-ui, sans-serif;
+  --font-ui: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --shadow-comic: 4px 4px 0 #111111;
+  --shadow-comic-sm: 2.5px 2.5px 0 #111111;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #141418;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  user-select: none;
+}
+
+.icon-svg {
+  width: 17px;
+  height: 17px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   Game Stage & Street View Cartoon Pipeline
+   ========================================================= */
+.game-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #121216;
+}
+
+.sv-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transform-origin: center center;
+  transition: transform 0.14s ease-out;
+  will-change: transform, filter;
+}
+
+#streetview-container {
+  width: 100%;
+  height: 100%;
+}
+
+/* Visual filter modes */
+.sv-stage.filter-cartoon {
+  filter: url(#filter-cartoon-classic) contrast(1.12) saturate(1.12);
+}
+
+.sv-stage.filter-ink {
+  filter: url(#filter-heavy-comic) contrast(1.24) saturate(1.22);
+}
+
+.sv-stage.filter-raw {
+  filter: none;
+}
+
+/* Era color grades layered cleanly on the Street View stage */
+.sv-stage.era-2010.filter-cartoon {
+  filter: url(#filter-cartoon-classic) sepia(0.28) saturate(1.06) contrast(1.08) brightness(0.99);
+}
+
+.sv-stage.era-2010.filter-ink {
+  filter: url(#filter-heavy-comic) sepia(0.34) saturate(1.12) contrast(1.18) brightness(0.97);
+}
+
+.sv-stage.era-2010.filter-raw {
+  filter: sepia(0.18) contrast(1.04);
+}
+
+/* Subtle halftone comic dot overlay (never blocks clicks or logo interaction) */
+.halftone-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(17, 17, 17, 0.22) 1px, transparent 1.35px);
+  background-size: 6px 6px;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  transition: opacity 0.2s ease;
+}
+
+.halftone-layer.hidden {
+  opacity: 0;
+}
+
+.halftone-layer.heavy {
+  opacity: 0.34;
+}
+
+/* Subtle era vignette */
+.era-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, transparent 56%, rgba(17, 17, 17, 0.36) 100%);
+  transition: background 0.35s ease;
+}
+
+.era-vignette.era-2010 {
+  background:
+    radial-gradient(circle at 50% 45%, rgba(255, 190, 11, 0.08) 0%, transparent 58%, rgba(74, 42, 12, 0.48) 100%);
+}
+
+/* Screen shake when Rocket Boosting */
+.game-shell.is-boosting {
+  animation: rocket-shake 0.11s infinite linear;
+}
+
+@keyframes rocket-shake {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-2.5px, 2px); }
+  50% { transform: translate(2.5px, -2px); }
+  75% { transform: translate(-2px, -2.5px); }
+  100% { transform: translate(2px, 2px); }
+}
+
+/* =========================================================
+   Effects Canvas & First-Person Vehicle Overlays
+   ========================================================= */
+#effects-canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.vehicle-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
+  padding-bottom: 18px; /* Keeps Google attribution legible at bottom edges */
+}
+
+.vehicle-svg {
+  width: min(100%, 1180px);
+  height: auto;
+  max-height: 52vh;
+  transform-origin: center bottom;
+  transition: transform 0.12s ease-out;
+  filter: drop-shadow(0 6px 0 rgba(17, 17, 17, 0.32));
+}
+
+.vehicle-van {
+  width: min(94%, 1040px);
+  max-height: 50vh;
+}
+
+/* Idle / moving / boost procedural animations */
+.walk-hand-left {
+  transform-origin: 210px 420px;
+}
+.walk-hand-right {
+  transform-origin: 990px 420px;
+}
+.walk-shoe {
+  transform-origin: 600px 430px;
+  opacity: 0;
+}
+
+.vehicle-layer.is-moving .walk-hand-left {
+  animation: walk-swing-a 0.62s ease-in-out infinite alternate;
+}
+.vehicle-layer.is-moving .walk-hand-right {
+  animation: walk-swing-b 0.62s ease-in-out infinite alternate;
+}
+.vehicle-layer.is-moving .walk-shoe {
+  opacity: 1;
+  animation: shoe-step 0.62s ease-in-out infinite alternate;
+}
+
+@keyframes walk-swing-a {
+  from { transform: translateY(10px) rotate(-5deg); }
+  to { transform: translateY(-22px) rotate(6deg); }
+}
+@keyframes walk-swing-b {
+  from { transform: translateY(-22px) rotate(-6deg); }
+  to { transform: translateY(10px) rotate(5deg); }
+}
+@keyframes shoe-step {
+  from { transform: translateY(42px) scale(0.95); }
+  to { transform: translateY(2px) scale(1.03); }
+}
+
+.scooter-rig {
+  transform-origin: 600px 420px;
+}
+.vehicle-layer.is-moving .scooter-rig {
+  animation: scooter-dip 0.48s ease-in-out infinite;
+}
+@keyframes scooter-dip {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  35% { transform: translateY(16px) rotate(-1.6deg); }
+  70% { transform: translateY(-4px) rotate(1deg); }
+}
+
+.bike-rig {
+  transform-origin: 600px 420px;
+}
+.vehicle-layer.is-moving .bike-rig {
+  animation: bike-sway 0.52s ease-in-out infinite;
+}
+@keyframes bike-sway {
+  0% { transform: rotate(-2.2deg) translateY(0); }
+  50% { transform: rotate(2.2deg) translateY(-8px); }
+  100% { transform: rotate(-2.2deg) translateY(0); }
+}
+
+.bike-bell {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.vehicle-layer.bell-ring .bike-bell {
+  animation: bell-shake 0.35s ease-in-out;
+}
+@keyframes bell-shake {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  20% { transform: rotate(-18deg) scale(1.18); }
+  45% { transform: rotate(18deg) scale(1.18); }
+  70% { transform: rotate(-12deg) scale(1.1); }
+}
+
+.van-daisy {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: daisy-sway 2.8s ease-in-out infinite alternate;
+}
+@keyframes daisy-sway {
+  from { transform: rotate(-12deg); }
+  to { transform: rotate(12deg); }
+}
+
+.van-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.14s ease-out;
+}
+
+.van-speed-needle {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+  transition: transform 0.25s ease-out;
+}
+
+.van-thrust-bar {
+  transition: width 0.2s ease, fill 0.2s ease;
+}
+
+.vehicle-layer.is-moving .van-rocket-nose {
+  animation: van-rumble 0.22s linear infinite;
+}
+.vehicle-layer.is-boosting .van-rocket-nose {
+  animation: van-rocket-rumble 0.08s linear infinite;
+}
+
+@keyframes van-rumble {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+@keyframes van-rocket-rumble {
+  0%, 100% { transform: translate(0, 0) scale(1.015); }
+  50% { transform: translate(0, -5px) scale(1.03); }
+}
+
+/* =========================================================
+   Comic HUD Chrome
+   ========================================================= */
+.hud-top-left {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(440px, 60vw);
+}
+
+.brand-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.game-title-badge {
+  background: var(--sun);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow-comic);
+  padding: 6px 13px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  transform: skewX(-6deg);
+}
+
+.capture-date-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper);
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow-comic-sm);
+  padding: 5px 10px;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.4px;
+}
+
+.capture-date-badge.era-2010 {
+  background: #ffe0a3;
+}
+
+.post-2011-badge {
+  display: inline-flex;
+  align-items: center;
+  background: var(--orange);
+  color: #ffffff;
+  border: 2.5px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.post-2011-badge.hidden {
+  display: none;
+}
+
+.stats-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(255, 253, 245, 0.96);
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--shadow-comic-sm);
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.street-label {
+  font-size: 12px;
+  font-weight: 800;
+  background: rgba(17, 17, 17, 0.84);
+  color: #fffdf5;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--sun);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.comic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: var(--shadow-comic-sm);
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.14s ease;
+}
+
+.comic-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 3.5px 3.5px 0 var(--ink);
+}
+
+.comic-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+.comic-btn.active {
+  background: var(--hot);
+  color: #ffffff;
+}
+
+.comic-btn.era-btn.is-2010 {
+  background: #ffb703;
+  color: var(--ink);
+}
+
+.comic-btn.era-btn.is-2026 {
+  background: var(--mint);
+  color: var(--ink);
+}
+
+.kbd {
+  display: inline-block;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 900;
+  background: rgba(17, 17, 17, 0.12);
+  border: 1.5px solid currentColor;
+  border-radius: 4px;
+}
+
+/* =========================================================
+   Minimap & Expandable Full-City Joplin Teleport Drawer
+   ========================================================= */
+.minimap-panel {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 15;
+  width: 248px;
+  background: var(--paper);
+  border: 3.5px solid var(--ink);
+  border-radius: 12px;
+  box-shadow: var(--shadow-comic);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: width 0.2s ease, height 0.2s ease;
+}
+
+.minimap-panel.expanded {
+  width: min(680px, calc(100vw - 28px));
+  max-height: calc(100vh - 108px);
+}
+
+.minimap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--sky);
+  border-bottom: 3px solid var(--ink);
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: 0.4px;
+}
+
+.minimap-header-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.minimap-header-actions {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.minimap-mini-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 900;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.minimap-mini-btn:hover {
+  background: var(--sun);
+}
+
+#leaflet-map {
+  width: 100%;
+  height: 170px;
+  background: #d9ecff;
+  z-index: 1;
+}
+
+.minimap-panel.expanded #leaflet-map {
+  height: min(360px, 48vh);
+}
+
+.landmarks-drawer {
+  display: none;
+  padding: 10px;
+  background: #fff8df;
+  border-top: 3px solid var(--ink);
+  gap: 8px;
+  flex-direction: column;
+}
+
+.minimap-panel.expanded .landmarks-drawer {
+  display: flex;
+}
+
+.landmarks-drawer-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.landmarks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 7px;
+}
+
+.landmark-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  padding: 6px 8px;
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  box-shadow: 2px 2px 0 var(--ink);
+  cursor: pointer;
+  font-family: var(--font-ui);
+}
+
+.landmark-btn:hover {
+  background: #fef08a;
+  transform: translate(-1px, -1px);
+}
+
+.landmark-btn.visited {
+  background: #dcfce7;
+}
+
+.landmark-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  flex-shrink: 0;
+}
+
+.landmark-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.landmark-name {
+  font-size: 12px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.landmark-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: #3f3f46;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.minimap-tip {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 4px 8px;
+  background: var(--paper);
+  border-top: 2px solid var(--ink);
+  text-align: center;
+}
+
+/* =========================================================
+   Bottom Centered Mode Dock (leaves bottom corners free for Google attribution)
+   ========================================================= */
+.hud-bottom {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(640px, 78vw);
+}
+
+.mode-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(17, 17, 17, 0.86);
+  padding: 6px;
+  border-radius: 14px;
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow-comic);
+}
+
+.mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 2.5px solid var(--ink);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.14s ease;
+}
+
+.mode-btn:hover {
+  transform: translateY(-2px);
+}
+
+.mode-btn.active {
+  background: var(--mode-accent, var(--sun));
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px #ffffff;
+}
+
+.mode-hint-bar {
+  background: rgba(255, 253, 245, 0.94);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 2px 11px;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 2px 2px 0 var(--ink);
+  white-space: nowrap;
+}
+
+/* =========================================================
+   Touch / Quick Action Buttons (right middle, optional click help)
+   ========================================================= */
+.action-rail {
+  position: absolute;
+  right: 14px;
+  bottom: 58px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* =========================================================
+   Toast Notifications
+   ========================================================= */
+.toast-container {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  background: var(--sun);
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  box-shadow: var(--shadow-comic);
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.5px;
+  animation: toast-pop 0.2s ease-out;
+}
+
+.toast.landmark {
+  background: #4ade80;
+  font-size: 17px;
+}
+
+@keyframes toast-pop {
+  from { opacity: 0; transform: translateY(-10px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* =========================================================
+   Loading & Missing API Key Config Error Screens
+   ========================================================= */
+.overlay-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(rgba(17, 17, 17, 0.2) 1.5px, transparent 1.8px) 0 0 / 12px 12px,
+    linear-gradient(135deg, #ffbe0b 0%, #fb5607 52%, #ff006e 100%);
+}
+
+.overlay-screen.hidden {
+  display: none;
+}
+
+.comic-card {
+  max-width: 560px;
+  width: 100%;
+  background: var(--paper);
+  border: 4.5px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 9px 9px 0 var(--ink);
+  padding: 26px 28px;
+}
+
+.comic-card h1 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 32px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  line-height: 1.05;
+}
+
+.comic-card p {
+  margin: 8px 0;
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 600;
+}
+
+.comic-card code {
+  display: inline-block;
+  padding: 1px 6px;
+  background: #f1f5f9;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+
+.comic-card pre {
+  background: #0f172a;
+  color: #e2e8f0;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 12px;
+  overflow-x: auto;
+  margin: 12px 0;
+}
+
+.card-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  margin-bottom: 10px;
+  background: var(--hot);
+  color: #ffffff;
+  border: 2.5px solid var(--ink);
+  box-shadow: 2.5px 2.5px 0 var(--ink);
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.card-badge.loading {
+  background: var(--sky);
+  color: var(--ink);
+}
+
+.spinner {
+  width: 38px;
+  height: 38px;
+  border: 5px solid #e2e8f0;
+  border-top-color: var(--hot);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  margin: 14px auto 4px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 720px) {
+  .game-title-badge {
+    font-size: 15px;
+  }
+  .minimap-panel {
+    width: 176px;
+  }
+  #leaflet-map {
+    height: 122px;
+  }
+  .mode-btn span.mode-text {
+    display: none;
+  }
+  .mode-hint-bar {
+    display: none;
+  }
+  .action-rail {
+    display: none;
+  }
+}

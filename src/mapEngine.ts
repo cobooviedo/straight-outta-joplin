@@ -1,8 +1,13 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { JOPLIN_BOUNDS, LANDMARKS, SPAWN_LOCATION, TRAVERSAL_MODES } from './constants';
 import { clampToJoplinBounds, normalizeHeading, toRadians } from './geo';
 import type { EraMode, MapHudState, MapStyleMode, TraversalModeId } from './types';
+
+// Wire MapLibre GL JS v6 worker URL explicitly for Vite + GitHub Pages subpath builds
+const resolvedWorkerUrl = new URL(maplibreWorkerUrl, window.location.href).href;
+maplibregl.setWorkerUrl(resolvedWorkerUrl);
 
 export interface InputSnapshot {
   forward: boolean;
@@ -73,8 +78,13 @@ export class JoplinMapEngine {
       fadeDuration: 0,
     });
 
+    this.map.on('error', (ev) => {
+      console.error('[MapLibre error]', ev.error ?? ev);
+    });
+
     this.map.on('load', () => {
       this.styleLoaded = true;
+      this.map.resize();
       this.applyArcadeMapStyling();
       this.applyMapStyleMode();
       this.updateEraMarkers();
@@ -226,62 +236,72 @@ export class JoplinMapEngine {
     }
 
     // Add Joplin Era Highlight Markers (2010 pre-tornado corridor vs 2026 memorial/mural!)
-    this.map.addSource('era-markers', {
-      type: 'geojson',
-      data: this.buildEraMarkersGeoJson(),
-    });
-    this.map.addLayer({
-      id: 'era-markers-circle',
-      type: 'circle',
-      source: 'era-markers',
-      paint: {
-        'circle-radius': ['coalesce', ['get', 'radius'], 12],
-        'circle-color': ['coalesce', ['get', 'color'], '#ffbe0b'],
-        'circle-stroke-color': '#0a0c14',
-        'circle-stroke-width': 3,
-        'circle-opacity': 0.9,
-      },
-    });
-    this.map.addLayer({
-      id: 'era-markers-label',
-      type: 'symbol',
-      source: 'era-markers',
-      layout: {
-        'text-field': ['get', 'label'],
-        'text-size': 12,
-        'text-offset': [0, -1.8],
-        'text-anchor': 'bottom',
-      },
-      paint: {
-        'text-color': '#ffffff',
-        'text-halo-color': '#0a0c14',
-        'text-halo-width': 2.5,
-      },
-    });
+    if (!this.map.getSource('era-markers')) {
+      this.map.addSource('era-markers', {
+        type: 'geojson',
+        data: this.buildEraMarkersGeoJson(),
+      });
+    }
+    if (!this.map.getLayer('era-markers-circle')) {
+      this.map.addLayer({
+        id: 'era-markers-circle',
+        type: 'circle',
+        source: 'era-markers',
+        paint: {
+          'circle-radius': ['coalesce', ['get', 'radius'], 12],
+          'circle-color': ['coalesce', ['get', 'color'], '#ffbe0b'],
+          'circle-stroke-color': '#0a0c14',
+          'circle-stroke-width': 3,
+          'circle-opacity': 0.9,
+        },
+      });
+    }
+    if (!this.map.getLayer('era-markers-label')) {
+      this.map.addLayer({
+        id: 'era-markers-label',
+        type: 'symbol',
+        source: 'era-markers',
+        layout: {
+          'text-field': ['get', 'label'],
+          'text-size': 12,
+          'text-offset': [0, -1.8],
+          'text-anchor': 'bottom',
+        },
+        paint: {
+          'text-color': '#ffffff',
+          'text-halo-color': '#0a0c14',
+          'text-halo-width': 2.5,
+        },
+      });
+    }
 
     // Landmark pins always visible in-world
-    this.map.addSource('joplin-landmarks', {
-      type: 'geojson',
-      data: {
-        type: 'FeatureCollection',
-        features: LANDMARKS.map((lm) => ({
-          type: 'Feature',
-          geometry: { type: 'Point', coordinates: [lm.lng, lm.lat] },
-          properties: { label: lm.shortName, color: lm.color },
-        })),
-      },
-    });
-    this.map.addLayer({
-      id: 'joplin-landmarks-ring',
-      type: 'circle',
-      source: 'joplin-landmarks',
-      paint: {
-        'circle-radius': 8,
-        'circle-color': ['get', 'color'],
-        'circle-stroke-color': '#ffffff',
-        'circle-stroke-width': 2.5,
-      },
-    });
+    if (!this.map.getSource('joplin-landmarks')) {
+      this.map.addSource('joplin-landmarks', {
+        type: 'geojson',
+        data: {
+          type: 'FeatureCollection',
+          features: LANDMARKS.map((lm) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [lm.lng, lm.lat] },
+            properties: { label: lm.shortName, color: lm.color },
+          })),
+        },
+      });
+    }
+    if (!this.map.getLayer('joplin-landmarks-ring')) {
+      this.map.addLayer({
+        id: 'joplin-landmarks-ring',
+        type: 'circle',
+        source: 'joplin-landmarks',
+        paint: {
+          'circle-radius': 8,
+          'circle-color': ['get', 'color'],
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 2.5,
+        },
+      });
+    }
   }
 
   private buildEraMarkersGeoJson(): GeoJSON.FeatureCollection {
@@ -332,6 +352,7 @@ export class JoplinMapEngine {
   }
 
   private safePaint(layerId: string, prop: string, value: unknown): void {
+    if (!this.map.getLayer(layerId)) return;
     try {
       this.map.setPaintProperty(layerId, prop as never, value as never);
     } catch {

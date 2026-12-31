@@ -53,11 +53,33 @@ body,
 }
 
 #maplibre-root {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 1;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0;
   filter: contrast(1.06) saturate(1.12);
   transition: filter 0.3s ease;
+}
+
+/* Keep attribution compact, dark-themed, and clear of the vehicle dock */
+#maplibre-root .maplibregl-ctrl-bottom-right {
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 4px;
+  max-width: min(260px, 38vw);
+}
+
+#maplibre-root .maplibregl-ctrl-attrib {
+  background: rgba(13, 17, 29, 0.72);
+  color: #cbd5e1;
+  font-size: 9.5px;
+  border-radius: 6px;
+}
+
+#maplibre-root .maplibregl-ctrl-attrib a {
+  color: #93c5fd;
 }
 
 /* Vintage warm sepia-gold 2010 Pre-Tornado grade */
@@ -130,7 +152,8 @@ body,
 #vehicle-canvas {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 10;
+  background: transparent;
   pointer-events: none;
 }
 

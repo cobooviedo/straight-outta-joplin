@@ -204,9 +204,17 @@ export class JoplinMapEngine {
         this.safePaint(layer.id, 'fill-extrusion-vertical-gradient', true);
       }
 
-      // Hide cluttering tiny POI icons/labels at street level — keep crisp road names!
+      // Hide cluttering tiny POI icons, repeating highway shields, and floating city dot at street level!
       if (layer.type === 'symbol') {
-        if (id.startsWith('poi_') || id.includes('poi')) {
+        if (
+          id.startsWith('poi_') ||
+          id.includes('poi') ||
+          id.includes('highway_shield') ||
+          id.includes('road_shield') ||
+          id.includes('shield') ||
+          id.startsWith('place_city') ||
+          id.includes('place_city')
+        ) {
           try {
             this.map.setLayoutProperty(layer.id, 'visibility', 'none');
           } catch {
@@ -452,6 +460,7 @@ export class JoplinMapEngine {
       bearing: this.headingDeg,
       zoom: TRAVERSAL_MODES[this.mode].baseZoom,
       pitch: TRAVERSAL_MODES[this.mode].pitch,
+      padding: { top: Math.round(window.innerHeight * 0.56), bottom: 0, left: 0, right: 0 },
     });
   }
 
@@ -556,6 +565,7 @@ export class JoplinMapEngine {
       bearing: this.headingDeg,
       zoom: this.currentZoom,
       pitch: cfg.pitch,
+      padding: { top: Math.round(window.innerHeight * 0.56), bottom: 0, left: 0, right: 0 },
     });
 
     // Query real Joplin street name directly under the player's wheels (~3 Hz)

@@ -1,6 +1,6 @@
 :root {
   --ink: #0a0c14;
-  --hud-bg: rgba(13, 17, 29, 0.86);
+  --hud-bg: rgba(13, 17, 29, 0.88);
   --hud-bg-solid: #111625;
   --sun: #ffbe0b;
   --hot: #ff006e;
@@ -42,56 +42,48 @@ body,
 }
 
 /* =========================================================
-   PS1 3D Game Stage (Clean & Bright, Zero Inverted Filters)
+   MapLibre GL JS 3D Arcade Map Stage
    ========================================================= */
 .game-shell {
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #4ba8ff;
+  background: #cfe8f8;
 }
 
-#world-3d {
+#maplibre-root {
   position: absolute;
   inset: 0;
   z-index: 1;
+  filter: contrast(1.06) saturate(1.12);
+  transition: filter 0.3s ease;
 }
 
-.ps1-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  cursor: grab;
+/* Vintage warm sepia-gold 2010 Pre-Tornado grade */
+.game-shell.era-2010 #maplibre-root {
+  filter: sepia(0.32) contrast(1.08) saturate(0.96) brightness(0.99);
 }
 
-.ps1-canvas:active {
-  cursor: grabbing;
+/* Subtle boost shake */
+.game-shell.is-boosting #maplibre-root {
+  animation: boost-shake 0.1s infinite linear;
 }
 
-/* Gentle PS1 CRT scanline / edge vignette (keeps center bright & crisp) */
-.retro-vignette {
+@keyframes boost-shake {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-2px, 1.5px); }
+  50% { transform: translate(2px, -1.5px); }
+  75% { transform: translate(-1.5px, -2px); }
+  100% { transform: translate(1.5px, 1.5px); }
+}
+
+.edge-vignette {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  background: radial-gradient(circle at 50% 48%, transparent 62%, rgba(10, 12, 20, 0.28) 100%);
-}
-
-.era-2010-tint {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(180deg, rgba(255, 198, 92, 0.09) 0%, transparent 55%, rgba(251, 146, 60, 0.08) 100%);
-  transition: opacity 0.3s ease;
-}
-
-.era-2010-tint.active {
-  opacity: 1;
+  background: radial-gradient(circle at 50% 58%, transparent 56%, rgba(10, 12, 20, 0.32) 100%);
 }
 
 /* Era warp CRT flash */
@@ -109,7 +101,7 @@ body,
       transparent 2px,
       transparent 6px
     ),
-    radial-gradient(circle at center, rgba(255, 255, 255, 0.92), rgba(0, 245, 212, 0.42) 55%, rgba(255, 0, 110, 0.5) 100%);
+    radial-gradient(circle at center, rgba(255, 255, 255, 0.92), rgba(0, 245, 212, 0.42) 55%, rgba(255, 0, 110, 0.48) 100%);
 }
 
 .warp-flash.to-2010 {
@@ -134,201 +126,12 @@ body,
   100% { opacity: 0; }
 }
 
-/* Effects Canvas & First-Person Cockpit Overlay */
-#effects-canvas {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  pointer-events: none;
-}
-
-.vehicle-layer {
+/* High-DPI Vehicle & FX Canvas */
+#vehicle-canvas {
   position: absolute;
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  overflow: hidden;
-  --steer-deg: 0deg;
-  --hanger-deg: 0deg;
-}
-
-.vehicle-layer.hidden {
-  display: none;
-}
-
-.vehicle-ground-wrap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-  pointer-events: none;
-}
-
-.vehicle-svg {
-  width: min(88vw, 960px);
-  height: auto;
-  max-height: 30vh;
-  transform-origin: center bottom;
-  filter: drop-shadow(0 6px 0 rgba(10, 12, 20, 0.28));
-}
-
-.van-cockpit {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.van-roof-header {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 22px;
-  background: linear-gradient(180deg, #121521 0%, #1e2334 100%);
-  border-bottom: 4px solid #09090b;
-  z-index: 3;
-}
-
-.van-visor-strip {
-  position: absolute;
-  top: 22px;
-  left: 0;
-  right: 0;
-  height: 34px;
-  background: linear-gradient(180deg, rgba(16, 20, 34, 0.52) 0%, rgba(16, 20, 34, 0.08) 78%, transparent 100%);
-}
-
-.van-mirror-mount {
-  position: absolute;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 220px;
-}
-
-.van-mirror-svg {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.van-hanger {
-  transform-box: fill-box;
-  transform-origin: top center;
-  transform: rotate(var(--hanger-deg, 0deg));
-  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.van-pillar {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: clamp(28px, 3.8vw, 56px);
-  height: 100%;
-  z-index: 2;
-}
-
-.van-pillar-left { left: 0; }
-.van-pillar-right { right: 0; }
-
-.van-dash-wrap {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: min(30vh, 275px);
-  z-index: 4;
-  display: flex;
-  align-items: flex-end;
-}
-
-.van-dash-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.van-bounce-group {
-  transform-origin: 800px 340px;
-  animation: van-idle 1.4s ease-in-out infinite alternate;
-}
-
-.vehicle-layer.is-moving .van-bounce-group {
-  animation: van-cruise-bounce 0.24s ease-in-out infinite;
-}
-
-.vehicle-layer.is-boosting .van-bounce-group {
-  animation: van-rocket-rumble 0.08s linear infinite;
-}
-
-@keyframes van-idle {
-  from { transform: translateY(0); }
-  to { transform: translateY(1.6px); }
-}
-@keyframes van-cruise-bounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-@keyframes van-rocket-rumble {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(0, -4.5px); }
-}
-
-.van-wheel {
-  transform-box: fill-box;
-  transform-origin: center;
-  transform: rotate(var(--steer-deg, 0deg));
-  transition: transform 0.14s ease-out;
-}
-
-.van-speed-needle {
-  transform-box: fill-box;
-  transform-origin: 0% 100%;
-  transition: transform 0.18s ease-out;
-}
-
-.walk-hand-left { transform-origin: 220px 285px; }
-.walk-hand-right { transform-origin: 980px 285px; }
-.walk-shoe { transform-origin: 600px 285px; opacity: 0; }
-.vehicle-layer.is-moving .walk-hand-left { animation: walk-swing-a 0.52s ease-in-out infinite alternate; }
-.vehicle-layer.is-moving .walk-hand-right { animation: walk-swing-b 0.52s ease-in-out infinite alternate; }
-.vehicle-layer.is-moving .walk-shoe { opacity: 1; animation: shoe-step 0.52s ease-in-out infinite alternate; }
-
-@keyframes walk-swing-a { from { transform: translateY(10px) rotate(-5deg); } to { transform: translateY(-20px) rotate(6deg); } }
-@keyframes walk-swing-b { from { transform: translateY(-20px) rotate(-6deg); } to { transform: translateY(10px) rotate(5deg); } }
-@keyframes shoe-step { from { transform: translateY(34px) scale(0.95); } to { transform: translateY(2px) scale(1.03); } }
-
-.scooter-rig { transform-origin: 600px 310px; }
-.vehicle-layer.is-moving .scooter-rig { animation: scooter-dip 0.44s ease-in-out infinite; }
-@keyframes scooter-dip {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  35% { transform: translateY(14px) rotate(-1.5deg); }
-  70% { transform: translateY(-4px) rotate(1deg); }
-}
-
-.bike-rig { transform-origin: 600px 310px; }
-.vehicle-layer.is-moving .bike-rig { animation: bike-sway 0.5s ease-in-out infinite; }
-@keyframes bike-sway {
-  0% { transform: rotate(-2deg) translateY(0); }
-  50% { transform: rotate(2deg) translateY(-7px); }
-  100% { transform: rotate(-2deg) translateY(0); }
-}
-
-.bike-bell {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-.vehicle-layer.bell-ring .bike-bell {
-  animation: bell-shake 0.34s ease-in-out;
-}
-@keyframes bell-shake {
-  0%, 100% { transform: rotate(0deg) scale(1); }
-  20% { transform: rotate(-18deg) scale(1.18); }
-  45% { transform: rotate(18deg) scale(1.18); }
-  70% { transform: rotate(-10deg) scale(1.08); }
 }
 
 /* =========================================================
@@ -336,8 +139,8 @@ body,
    ========================================================= */
 .hud-top-left {
   position: absolute;
-  top: 22px;
-  left: clamp(22px, 3.8vw, 56px);
+  top: 20px;
+  left: clamp(18px, 3vw, 42px);
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -396,7 +199,7 @@ body,
 .arcade-chip.street {
   border-color: var(--mint);
   color: var(--mint);
-  max-width: 220px;
+  max-width: 240px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -412,17 +215,6 @@ body,
 .arcade-chip.era-chip.era-2010 {
   background: rgba(251, 86, 7, 0.94);
   color: #ffffff;
-}
-
-.arcade-chip.osm-chip {
-  font-size: 10px;
-  color: #93c5fd;
-  padding: 2px 7px;
-}
-
-.arcade-chip.osm-chip.live {
-  color: #4ade80;
-  border-color: #4ade80;
 }
 
 .arcade-chip.stat {
@@ -500,8 +292,8 @@ body,
    ========================================================= */
 .minimap-panel {
   position: absolute;
-  top: 22px;
-  right: clamp(22px, 3.8vw, 56px);
+  top: 20px;
+  right: clamp(18px, 3vw, 42px);
   z-index: 16;
   display: flex;
   flex-direction: column;
@@ -511,11 +303,11 @@ body,
 
 .radar-frame {
   position: relative;
-  width: 184px;
-  height: 184px;
+  width: 174px;
+  height: 174px;
   border-radius: 50%;
   border: 5px solid #0a0c14;
-  box-shadow: 0 0 0 3px var(--mint), 0 8px 20px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 0 0 3px var(--mint), 0 8px 20px rgba(0, 0, 0, 0.5);
   overflow: hidden;
   background: #0d1526;
 }
@@ -537,7 +329,7 @@ body,
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 20px rgba(0, 245, 212, 0.24), inset 0 0 4px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 0 18px rgba(0, 245, 212, 0.24), inset 0 0 4px rgba(0, 0, 0, 0.55);
   pointer-events: none;
   z-index: 399;
 }
@@ -546,10 +338,6 @@ body,
   width: 100%;
   height: 100%;
   z-index: 1;
-}
-
-.minimap-panel:not(.expanded) #leaflet-map .leaflet-tile-pane {
-  filter: saturate(0.92) contrast(1.12) brightness(0.96);
 }
 
 .radar-player-icon {
@@ -584,9 +372,9 @@ body,
 }
 
 .minimap-panel.expanded {
-  top: 24px;
-  right: 24px;
-  width: min(680px, calc(100vw - 48px));
+  top: 22px;
+  right: 22px;
+  width: min(680px, calc(100vw - 44px));
   background: var(--hud-bg-solid);
   border: 4px solid var(--mint);
   border-radius: 14px;
@@ -717,12 +505,12 @@ body,
 }
 
 /* =========================================================
-   Bottom-Left Speedometer & Nitro Bar (Clean & Unobstructed)
+   Bottom-Left Speedometer & Nitro Bar
    ========================================================= */
 .speedo-hud {
   position: absolute;
-  bottom: 18px;
-  left: clamp(18px, 3.6vw, 48px);
+  bottom: 22px;
+  left: clamp(18px, 3vw, 42px);
   z-index: 12;
   display: flex;
   align-items: center;
@@ -798,12 +586,12 @@ body,
 }
 
 /* =========================================================
-   Bottom-Right Slim Vehicle Dock (clear of steering wheel!)
+   Bottom-Right Vehicle Dock & Quick Actions
    ========================================================= */
 .hud-bottom-right {
   position: absolute;
-  bottom: 18px;
-  right: clamp(16px, 3.6vw, 48px);
+  bottom: 22px;
+  right: clamp(16px, 3vw, 42px);
   z-index: 12;
   display: flex;
   flex-direction: column;
@@ -903,10 +691,9 @@ body,
 
 @media (max-width: 760px) {
   .arcade-title-text { font-size: 15px; }
-  .hud-top-left { left: 16px; top: 18px; max-width: 62vw; }
-  .minimap-panel { right: 14px; top: 18px; }
-  .radar-frame { width: 120px; height: 120px; }
+  .hud-top-left { left: 12px; top: 14px; max-width: 62vw; }
+  .minimap-panel { right: 12px; top: 14px; }
+  .radar-frame { width: 112px; height: 112px; }
   .mode-btn .mode-text { display: none; }
-  .speedo-hud { bottom: 68px; left: 16px; }
-  .van-dash-wrap { height: 24vh; }
+  .speedo-hud { bottom: 68px; left: 12px; }
 }

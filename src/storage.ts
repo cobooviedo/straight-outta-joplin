@@ -1,13 +1,12 @@
-import type { CameraMode, EraMode, PlayerProgress, RenderQualityMode, TraversalModeId } from './types';
+import type { EraMode, MapStyleMode, PlayerProgress, TraversalModeId } from './types';
 
-const STORAGE_KEY = 'straight-outta-joplin:progress:v2';
+const STORAGE_KEY = 'straight-outta-joplin:progress:v3';
 
 const DEFAULT_PROGRESS: PlayerProgress = {
   milesTraveled: 0,
   visitedLandmarkIds: [],
   preferredEra: '2026',
-  preferredQuality: 'ps1-320',
-  preferredCamera: 'third-person',
+  preferredMapStyle: 'cartoon',
   preferredMode: 'van',
   muted: false,
 };
@@ -16,12 +15,8 @@ function isEra(v: unknown): v is EraMode {
   return v === '2010' || v === '2026';
 }
 
-function isQuality(v: unknown): v is RenderQualityMode {
-  return v === 'ps1-320' || v === 'ps1-480' || v === 'hd';
-}
-
-function isCamera(v: unknown): v is CameraMode {
-  return v === 'first-person' || v === 'third-person';
+function isMapStyle(v: unknown): v is MapStyleMode {
+  return v === 'cartoon' || v === 'satellite';
 }
 
 function isMode(v: unknown): v is TraversalModeId {
@@ -42,8 +37,7 @@ export function loadProgress(): PlayerProgress {
         ? parsed.visitedLandmarkIds.filter((id): id is string => typeof id === 'string')
         : [],
       preferredEra: isEra(parsed.preferredEra) ? parsed.preferredEra : DEFAULT_PROGRESS.preferredEra,
-      preferredQuality: isQuality(parsed.preferredQuality) ? parsed.preferredQuality : DEFAULT_PROGRESS.preferredQuality,
-      preferredCamera: isCamera(parsed.preferredCamera) ? parsed.preferredCamera : DEFAULT_PROGRESS.preferredCamera,
+      preferredMapStyle: isMapStyle(parsed.preferredMapStyle) ? parsed.preferredMapStyle : DEFAULT_PROGRESS.preferredMapStyle,
       preferredMode: isMode(parsed.preferredMode) ? parsed.preferredMode : DEFAULT_PROGRESS.preferredMode,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
     };
@@ -56,7 +50,7 @@ export function saveProgress(progress: PlayerProgress): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
   } catch {
-    // Ignore storage quota or privacy-mode errors gracefully.
+    // Ignore storage quota errors gracefully.
   }
 }
 
@@ -65,8 +59,7 @@ export function resetProgress(keepPrefs: PlayerProgress): PlayerProgress {
     milesTraveled: 0,
     visitedLandmarkIds: [],
     preferredEra: keepPrefs.preferredEra,
-    preferredQuality: keepPrefs.preferredQuality,
-    preferredCamera: keepPrefs.preferredCamera,
+    preferredMapStyle: keepPrefs.preferredMapStyle,
     preferredMode: keepPrefs.preferredMode,
     muted: keepPrefs.muted,
   };

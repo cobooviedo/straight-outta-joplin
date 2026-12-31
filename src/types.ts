@@ -1,8 +1,6 @@
 export type EraMode = '2010' | '2026';
 
-export type RenderQualityMode = 'ps1-320' | 'ps1-480' | 'hd';
-
-export type CameraMode = 'first-person' | 'third-person';
+export type MapStyleMode = 'cartoon' | 'satellite';
 
 export type TraversalModeId = 'walk' | 'scooter' | 'bike' | 'van';
 
@@ -28,15 +26,17 @@ export interface TraversalModeConfig {
   key: '1' | '2' | '3' | '4';
   label: string;
   shortLabel: string;
-  maxSpeed: number; // meters per second
+  baseZoom: number;
+  boostZoomDelta: number;
+  pitch: number;
+  maxSpeed: number; // m/s
   boostMaxSpeed: number;
   reverseSpeed: number;
-  acceleration: number; // m/s^2
+  acceleration: number;
   deceleration: number;
-  turnRate: number; // rad/s
-  driftGrip: number; // lateral friction
+  turnRate: number; // deg/s
+  driftGrip: number;
   jumpVelocity: number;
-  eyeHeight: number;
   accentColor: string;
 }
 
@@ -44,13 +44,12 @@ export interface PlayerProgress {
   milesTraveled: number;
   visitedLandmarkIds: string[];
   preferredEra: EraMode;
-  preferredQuality: RenderQualityMode;
-  preferredCamera: CameraMode;
+  preferredMapStyle: MapStyleMode;
   preferredMode: TraversalModeId;
   muted: boolean;
 }
 
-export interface WorldHudState {
+export interface MapHudState {
   lat: number;
   lng: number;
   headingDeg: number;
@@ -59,9 +58,9 @@ export interface WorldHudState {
   isBoosting: boolean;
   isDrifting: boolean;
   isAirborne: boolean;
+  jumpHeight: number; // 0..1 normalized for canvas shadow/lift
   nitro: number; // 0..100
   steerNormalized: number; // -1..1
+  slipAngleDeg: number; // visual drift twist
   streetName: string;
-  osmChunksLoaded: number;
-  usingOsmHere: boolean;
 }

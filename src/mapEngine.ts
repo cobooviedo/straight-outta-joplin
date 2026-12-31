@@ -44,6 +44,9 @@ export class JoplinMapEngine {
   private currentZoom = TRAVERSAL_MODES.van.baseZoom;
   private streetName = 'Main St';
   private streetQueryTimer = 0;
+  private lastBuildingHashLat = 0;
+  private lastBuildingHashLng = 0;
+  private buildingHashInitialized = false;
 
   private mode: TraversalModeId;
   private era: EraMode;
@@ -92,7 +95,14 @@ export class JoplinMapEngine {
       this.applySkyAtmosphere();
       this.applyMapStyleMode();
       this.updateEraMarkers();
+      this.refreshVariedBuildings(true);
       this.onReady?.();
+    });
+
+    this.map.on('idle', () => {
+      if (!this.buildingHashInitialized) {
+        this.refreshVariedBuildings(false);
+      }
     });
   }
 
@@ -215,7 +225,7 @@ export class JoplinMapEngine {
         this.safePaint(layer.id, 'fill-extrusion-vertical-gradient', true);
       }
 
-      // Hide cluttering tiny POI icons, repeating highway shields, and floating city dot at street level!
+      // Hide cluttering POI icons, repeating highway shields, and ALL city/town labels & dots at street level!
       if (layer.type === 'symbol') {
         if (
           id.startsWith('poi_') ||
@@ -223,8 +233,14 @@ export class JoplinMapEngine {
           id.includes('highway_shield') ||
           id.includes('road_shield') ||
           id.includes('shield') ||
+          id.startsWith('label_city') ||
+          id.startsWith('label_town') ||
+          id.startsWith('label_village') ||
+          id.startsWith('label_other') ||
+          id.startsWith('label_state') ||
           id.startsWith('place_city') ||
-          id.includes('place_city')
+          id.includes('place_city') ||
+          id.includes('label_city')
         ) {
           try {
             this.map.setLayoutProperty(layer.id, 'visibility', 'none');
@@ -269,29 +285,51 @@ export class JoplinMapEngine {
       );
     }
 
-    // Thin weathered flat rooftop cap sitting right on top of extruded walls (eliminates windows on roofs!)
-    if (!this.map.getLayer('joplin-3d-roof-caps') && this.map.getSource('openmaptiles')) {
-      const firstRoadLabel = style.layers.find((l: maplibregl.LayerSpecification) => l.type === 'symbol');
+    // Deterministic per-building GeoJSON layer so adjacent 1-story Joplin buildings
+    // truly mix all 6 architectural facades (even when OpenMapTiles lacks feature IDs!).
+    const firstRoadLabel = style.layers.find((l: maplibregl.LayerSpecification) => l.type === 'symbol');
+    if (!this.map.getSource('joplin-varied-buildings')) {
+      this.map.addSource('joplin-varied-buildings', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+    }
+    if (!this.map.getLayer('joplin-varied-3d-walls')) {
       this.map.addLayer(
         {
-          id: 'joplin-3d-roof-caps',
+          id: 'joplin-varied-3d-walls',
           type: 'fill-extrusion',
-          source: 'openmaptiles',
-          'source-layer': 'building',
-          minzoom: 14,
-          filter: ['!', ['has', 'hide_3d']],
+          source: 'joplin-varied-buildings',
+          paint: {
+            'fill-extrusion-pattern': [
+              'match',
+              ['get', 'facade'],
+              0, 'facade-brick-red',
+              1, 'facade-sandstone',
+              2, 'facade-limestone',
+              3, 'facade-dark-brick',
+              4, 'facade-concrete',
+              'facade-stucco',
+            ],
+            'fill-extrusion-height': ['get', 'h'],
+            'fill-extrusion-base': ['get', 'b'],
+            'fill-extrusion-opacity': 1,
+            'fill-extrusion-vertical-gradient': true,
+          },
+        },
+        firstRoadLabel?.id,
+      );
+    }
+    if (!this.map.getLayer('joplin-varied-3d-roofs')) {
+      this.map.addLayer(
+        {
+          id: 'joplin-varied-3d-roofs',
+          type: 'fill-extrusion',
+          source: 'joplin-varied-buildings',
           paint: {
             'fill-extrusion-pattern': 'roof-gravel',
-            'fill-extrusion-base': [
-              '*',
-              1.35,
-              ['max', 6, ['coalesce', ['get', 'render_height'], 8]],
-            ],
-            'fill-extrusion-height': [
-              '+',
-              0.55,
-              ['*', 1.35, ['max', 6, ['coalesce', ['get', 'render_height'], 8]]],
-            ],
+            'fill-extrusion-base': ['get', 'h'],
+            'fill-extrusion-height': ['+', ['get', 'h'], 0.55],
             'fill-extrusion-opacity': 1,
           },
         },
@@ -339,13 +377,13 @@ export class JoplinMapEngine {
       });
     }
 
-    // Landmark pins always visible in-world
+    // Landmark pins always visible in-world (excluding downtown-main dot right under spawn bumper!)
     if (!this.map.getSource('joplin-landmarks')) {
       this.map.addSource('joplin-landmarks', {
         type: 'geojson',
         data: {
           type: 'FeatureCollection',
-          features: LANDMARKS.map((lm) => ({
+          features: LANDMARKS.filter((lm) => lm.id !== 'downtown-main').map((lm) => ({
             type: 'Feature',
             geometry: { type: 'Point', coordinates: [lm.lng, lm.lat] },
             properties: { label: lm.shortName, color: lm.color },
@@ -466,6 +504,90 @@ export class JoplinMapEngine {
     }
   }
 
+  /**
+   * Samples loaded OpenMapTiles building footprints and assigns each real building a
+   * deterministic spatial hash (0..5) from its (lng, lat) coordinates so adjacent 1-story
+   * Joplin buildings display a natural mix of brick, sandstone, limestone, dark brick,
+   * concrete, and stucco facades.
+   */
+  private refreshVariedBuildings(force: boolean): void {
+    if (!this.styleLoaded) return;
+    if (!force && Math.hypot(this.lat - this.lastBuildingHashLat, this.lng - this.lastBuildingHashLng) < 0.0011) {
+      return;
+    }
+
+    const src = this.map.getSource('joplin-varied-buildings') as maplibregl.GeoJSONSource | undefined;
+    if (!src || !this.map.getSource('openmaptiles')) return;
+
+    let raw: maplibregl.GeoJSONFeature[] = [];
+    try {
+      raw = this.map.querySourceFeatures('openmaptiles', {
+        sourceLayer: 'building',
+        filter: ['!', ['has', 'hide_3d']],
+      });
+    } catch {
+      return;
+    }
+
+    if (raw.length === 0) return;
+
+    const seen = new Set<string>();
+    const out: GeoJSON.Feature[] = [];
+
+    for (const f of raw) {
+      if (f.geometry.type !== 'Polygon' && f.geometry.type !== 'MultiPolygon') continue;
+      const firstRing =
+        f.geometry.type === 'Polygon' ? f.geometry.coordinates[0] : f.geometry.coordinates[0]?.[0];
+      if (!firstRing || firstRing.length < 3) continue;
+
+      let sumLng = 0;
+      let sumLat = 0;
+      for (const pt of firstRing) {
+        sumLng += pt[0];
+        sumLat += pt[1];
+      }
+      const cLng = sumLng / firstRing.length;
+      const cLat = sumLat / firstRing.length;
+
+      // Skip buildings far outside current driving area for crisp 60 FPS
+      if (Math.abs(cLng - this.lng) > 0.018 || Math.abs(cLat - this.lat) > 0.018) continue;
+
+      const dedupeKey = `${cLng.toFixed(5)},${cLat.toFixed(5)}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      const rawH = Number(f.properties?.render_height ?? 6);
+      const rawB = Number(f.properties?.render_min_height ?? 0);
+      const h = Math.max(6, Number.isFinite(rawH) ? rawH : 6) * 1.35 + 0.04;
+      const b = (Number.isFinite(rawB) ? rawB : 0) * 1.35;
+
+      // Deterministic spatial hash across all 6 realistic architectural facades
+      const hash = Math.abs(Math.floor(Math.sin(cLng * 12713.3 + cLat * 31179.7) * 43758.5453));
+      const facade = hash % 6;
+
+      out.push({
+        type: 'Feature',
+        geometry: f.geometry,
+        properties: { facade, h, b },
+      });
+    }
+
+    if (out.length > 0) {
+      src.setData({ type: 'FeatureCollection', features: out });
+      // Hide uniform base extrusion so zero z-fighting occurs
+      if (this.map.getLayer('building-3d')) {
+        try {
+          this.map.setLayoutProperty('building-3d', 'visibility', 'none');
+        } catch {
+          // ignore
+        }
+      }
+      this.buildingHashInitialized = true;
+      this.lastBuildingHashLat = this.lat;
+      this.lastBuildingHashLng = this.lng;
+    }
+  }
+
   public setEra(era: EraMode): void {
     if (this.era === era) return;
     this.era = era;
@@ -501,8 +623,9 @@ export class JoplinMapEngine {
       bearing: this.headingDeg,
       zoom: TRAVERSAL_MODES[this.mode].baseZoom,
       pitch: TRAVERSAL_MODES[this.mode].pitch,
-      padding: { top: Math.round(window.innerHeight * 0.56), bottom: 0, left: 0, right: 0 },
+      padding: { top: Math.round(window.innerHeight * 0.42), bottom: 0, left: 0, right: 0 },
     });
+    this.refreshVariedBuildings(true);
   }
 
   public step(dtSec: number, input: InputSnapshot): { hud: MapHudState; movedMeters: number; jumped: boolean } {
@@ -606,8 +729,10 @@ export class JoplinMapEngine {
       bearing: this.headingDeg,
       zoom: this.currentZoom,
       pitch: cfg.pitch,
-      padding: { top: Math.round(window.innerHeight * 0.56), bottom: 0, left: 0, right: 0 },
+      padding: { top: Math.round(window.innerHeight * 0.42), bottom: 0, left: 0, right: 0 },
     });
+
+    this.refreshVariedBuildings(false);
 
     // Query real Joplin street name directly under the player's wheels (~3 Hz)
     this.streetQueryTimer += dtSec;

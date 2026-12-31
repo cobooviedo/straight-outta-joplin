@@ -1,4 +1,4 @@
-import type { Landmark, TraversalModeConfig, TraversalModeId } from './types';
+import type { Landmark, VehicleConfig } from './types';
 
 export const JOPLIN_BOUNDS = {
   north: 37.145,
@@ -40,7 +40,7 @@ export const LANDMARKS: Landmark[] = [
     id: 'rangeline-corridor',
     name: 'Rangeline Road Corridor',
     shortName: 'Rangeline',
-    subtitle: 'Neon strip & cruiser boulevard',
+    subtitle: 'Strip plazas & cruiser boulevard',
     lat: 37.0806,
     lng: -94.4773,
     heading: 0,
@@ -93,67 +93,13 @@ export const LANDMARKS: Landmark[] = [
   },
 ];
 
-export const TRAVERSAL_MODES: Record<TraversalModeId, TraversalModeConfig> = {
-  walk: {
-    id: 'walk',
-    key: '1',
-    label: 'Walk',
-    shortLabel: 'Walk',
-    maxSpeed: 8.5,
-    boostMaxSpeed: 13.5,
-    reverseSpeed: 5.0,
-    acceleration: 28,
-    deceleration: 30,
-    turnRate: 2.9,
-    driftGrip: 14,
-    jumpVelocity: 8.0,
-    accentColor: '#38b000',
-  },
-  scooter: {
-    id: 'scooter',
-    key: '2',
-    label: 'Kick Scooter',
-    shortLabel: 'Scooter',
-    maxSpeed: 16.5,
-    boostMaxSpeed: 24.5,
-    reverseSpeed: 7.0,
-    acceleration: 30,
-    deceleration: 17,
-    turnRate: 2.6,
-    driftGrip: 10.5,
-    jumpVelocity: 9.6,
-    accentColor: '#00bbf9',
-  },
-  bike: {
-    id: 'bike',
-    key: '3',
-    label: 'Cruiser Bike',
-    shortLabel: 'Bike',
-    maxSpeed: 24.0,
-    boostMaxSpeed: 34.0,
-    reverseSpeed: 8.5,
-    acceleration: 27,
-    deceleration: 13,
-    turnRate: 2.35,
-    driftGrip: 8.5,
-    jumpVelocity: 8.8,
-    accentColor: '#ffbe0b',
-  },
-  van: {
-    id: 'van',
-    key: '4',
-    label: 'Rocket Hippy Van',
-    shortLabel: 'Rocket Van',
-    maxSpeed: 34.0,
-    boostMaxSpeed: 58.0,
-    reverseSpeed: 14.0,
-    acceleration: 32,
-    deceleration: 14,
-    turnRate: 1.98,
-    driftGrip: 4.9,
-    jumpVelocity: 0,
-    accentColor: '#ff006e',
-  },
+export const ROCKET_VAN_CONFIG: VehicleConfig = {
+  label: 'Rocket Hippy Van',
+  maxSpeed: 34.0,
+  boostMaxSpeed: 58.0,
+  reverseSpeed: 14.0,
+  acceleration: 32,
+  deceleration: 14,
+  turnRate: 1.98,
+  driftGrip: 4.9,
 };
-
-export const TRAVERSAL_MODE_ORDER: TraversalModeId[] = ['walk', 'scooter', 'bike', 'van'];

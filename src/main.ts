@@ -1,13 +1,13 @@
 import './style.css';
 import { SoundEngine } from './audio';
-import { LANDMARKS, SPAWN_LOCATION, TRAVERSAL_MODES, TRAVERSAL_MODE_ORDER } from './constants';
+import { LANDMARKS, SPAWN_LOCATION } from './constants';
 import { haversineMeters, metersToMiles } from './geo';
 import { HudBurstCanvas } from './hudBurstCanvas';
 import { JoplinMinimap } from './minimap';
 import { PbrGameEngine } from './pbrGameEngine';
 import { loadProgress, resetProgress, saveProgress } from './storage';
-import type { CameraMode, EraMode, PlayerProgress, TraversalModeId } from './types';
-import { getModeIconSvg, getUiIconSvg } from './vehicleOverlays';
+import type { CameraMode, EraMode, PlayerProgress } from './types';
+import { getUiIconSvg } from './vehicleOverlays';
 
 function buildGameShell(app: HTMLElement): void {
   const landmarkButtonsHtml = LANDMARKS.map(
@@ -21,23 +21,6 @@ function buildGameShell(app: HTMLElement): void {
       </button>
     `,
   ).join('');
-
-  const modeButtonsHtml = TRAVERSAL_MODE_ORDER.map((id) => {
-    const cfg = TRAVERSAL_MODES[id];
-    return `
-      <button
-        type="button"
-        class="mode-btn"
-        data-mode="${id}"
-        style="--mode-accent:${cfg.accentColor}"
-        title="${cfg.label} (${cfg.key})"
-      >
-        <span class="kbd">${cfg.key}</span>
-        ${getModeIconSvg(id)}
-        <span class="mode-text">${cfg.shortLabel}</span>
-      </button>
-    `;
-  }).join('');
 
   app.innerHTML = `
     <div class="game-shell" id="game-shell">
@@ -126,7 +109,7 @@ function buildGameShell(app: HTMLElement): void {
           <span class="speedo-num" id="speedo-num">0</span>
           <span class="speedo-unit">MPH</span>
         </div>
-        <div class="nitro-bar-col" id="nitro-col">
+        <div class="nitro-bar-col visible" id="nitro-col">
           <div class="nitro-label-row">
             <span>NITRO</span>
             <span>SHIFT</span>
@@ -137,21 +120,22 @@ function buildGameShell(app: HTMLElement): void {
         </div>
       </div>
 
-      <!-- Bottom-right Vehicle Dock -->
+      <!-- Bottom-right Rocket Van Controls Strip -->
       <div class="hud-bottom-right">
-        <div class="quick-actions">
-          <button type="button" class="arcade-btn" id="horn-btn" title="Bike bell (Space) / Van horn (H)">
-            <span id="action-btn-label">Horn</span>
-            <span class="kbd" id="action-btn-key">H</span>
+        <div class="controls-strip">
+          <button type="button" class="arcade-btn" id="drift-btn" title="Hold Space to handbrake drift">
+            <span>Drift</span>
+            <span class="kbd">Space</span>
           </button>
-          <button type="button" class="arcade-btn" id="boost-btn" title="Hold Shift for Rocket Boost / Sprint">
+          <button type="button" class="arcade-btn" id="horn-btn" title="Honk retro van horn (H)">
+            <span>Horn</span>
+            <span class="kbd">H</span>
+          </button>
+          <button type="button" class="arcade-btn boost-control" id="boost-btn" title="Hold Shift for Rocket Boost">
             ${getUiIconSvg('rocket')}
             <span>Boost</span>
             <span class="kbd">Shift</span>
           </button>
-        </div>
-        <div class="mode-bar" id="mode-bar">
-          ${modeButtonsHtml}
         </div>
       </div>
     </div>
@@ -189,11 +173,9 @@ function initApp(): void {
   const resetProgressBtn = document.getElementById('reset-progress-btn') as HTMLButtonElement;
   const speedoHud = document.getElementById('speedo-hud') as HTMLElement;
   const speedoNum = document.getElementById('speedo-num') as HTMLElement;
-  const nitroCol = document.getElementById('nitro-col') as HTMLElement;
   const nitroFill = document.getElementById('nitro-fill') as HTMLElement;
-  const actionBtn = document.getElementById('horn-btn') as HTMLButtonElement;
-  const actionBtnLabel = document.getElementById('action-btn-label') as HTMLElement;
-  const actionBtnKey = document.getElementById('action-btn-key') as HTMLElement;
+  const driftBtn = document.getElementById('drift-btn') as HTMLButtonElement;
+  const hornBtn = document.getElementById('horn-btn') as HTMLButtonElement;
   const boostBtn = document.getElementById('boost-btn') as HTMLButtonElement;
 
   const sound = new SoundEngine();
@@ -201,11 +183,11 @@ function initApp(): void {
   let progress: PlayerProgress = loadProgress();
   sound.setMuted(progress.muted);
 
-  let currentMode: TraversalModeId = progress.preferredMode;
   let currentEra: EraMode = progress.preferredEra;
   let currentCamera: CameraMode = progress.preferredCamera;
   let mapExpanded = false;
   let boostHeldByPointer = false;
+  let driftHeldByPointer = false;
   let lastBoostActive = false;
   let sfxTimer = 0;
   let radarSyncTimer = 0;
@@ -227,7 +209,7 @@ function initApp(): void {
     warpFlash.classList.add('active');
   };
 
-  const engine = new PbrGameEngine(pbrRoot, currentEra, currentCamera, currentMode, {
+  const engine = new PbrGameEngine(pbrRoot, currentEra, currentCamera, {
     onCrash: () => {
       sound.playCrash(0.95);
       burstFx.trigger('CRASH!', '#fb5607', 0.5, 0.36);
@@ -306,37 +288,6 @@ function initApp(): void {
     soundToggleBtn.classList.toggle('active', muted);
   };
 
-  const applyModeUI = (): void => {
-    document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.mode === currentMode);
-    });
-    nitroCol.classList.toggle('visible', currentMode === 'van');
-    if (currentMode === 'bike') {
-      actionBtnLabel.textContent = 'Bell';
-      actionBtnKey.textContent = 'Space';
-    } else if (currentMode === 'van') {
-      actionBtnLabel.textContent = 'Horn';
-      actionBtnKey.textContent = 'H';
-    } else {
-      actionBtnLabel.textContent = 'Hop';
-      actionBtnKey.textContent = 'Space';
-    }
-    if (currentMode !== 'van') {
-      sound.stopRocketBoost();
-      lastBoostActive = false;
-    }
-    engine.setMode(currentMode);
-  };
-
-  const setMode = (nextMode: TraversalModeId): void => {
-    if (currentMode === nextMode) return;
-    currentMode = nextMode;
-    progress.preferredMode = nextMode;
-    saveProgress(progress);
-    applyModeUI();
-    showToast(TRAVERSAL_MODES[nextMode].label);
-  };
-
   const toggleEra = (): void => {
     currentEra = currentEra === '2026' ? '2010' : '2026';
     progress.preferredEra = currentEra;
@@ -364,20 +315,10 @@ function initApp(): void {
     minimap.setExpanded(mapExpanded);
   };
 
-  const triggerBell = (): void => {
-    sound.unlock();
-    sound.playBikeBell();
-    burstFx.trigger('DING!', '#ffbe0b', 0.5, 0.42);
-  };
-
   const triggerHorn = (): void => {
     sound.unlock();
-    if (currentMode === 'van') {
-      sound.playVanHorn();
-      burstFx.trigger('HONK!', '#ff006e', 0.5, 0.38);
-    } else {
-      triggerBell();
-    }
+    sound.playVanHorn();
+    burstFx.trigger('HONK!', '#ff006e', 0.5, 0.38);
   };
 
   eraToggleBtn.addEventListener('click', toggleEra);
@@ -390,14 +331,6 @@ function initApp(): void {
     progress.muted = nextMuted;
     saveProgress(progress);
     applySoundUI();
-  });
-
-  document.querySelectorAll<HTMLButtonElement>('.mode-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sound.unlock();
-      const m = btn.dataset.mode as TraversalModeId | undefined;
-      if (m) setMode(m);
-    });
   });
 
   document.querySelectorAll<HTMLButtonElement>('.landmark-btn').forEach((btn) => {
@@ -420,14 +353,11 @@ function initApp(): void {
     showToast('Stats Reset');
   });
 
-  actionBtn.addEventListener('click', () => {
-    if (currentMode === 'van') triggerHorn();
-    else triggerBell();
-  });
-
+  hornBtn.addEventListener('click', triggerHorn);
+  driftBtn.addEventListener('pointerdown', () => { sound.unlock(); driftHeldByPointer = true; });
   boostBtn.addEventListener('pointerdown', () => { sound.unlock(); boostHeldByPointer = true; });
-  window.addEventListener('pointerup', () => { boostHeldByPointer = false; });
-  window.addEventListener('pointercancel', () => { boostHeldByPointer = false; });
+  window.addEventListener('pointerup', () => { boostHeldByPointer = false; driftHeldByPointer = false; });
+  window.addEventListener('pointercancel', () => { boostHeldByPointer = false; driftHeldByPointer = false; });
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true });
 
   window.addEventListener('keydown', (e) => {
@@ -442,17 +372,10 @@ function initApp(): void {
     if (e.repeat) return;
 
     switch (code) {
-      case 'Digit1': setMode('walk'); break;
-      case 'Digit2': setMode('scooter'); break;
-      case 'Digit3': setMode('bike'); break;
-      case 'Digit4': setMode('van'); break;
       case 'KeyT': toggleEra(); break;
       case 'KeyC': toggleCamera(); break;
       case 'KeyM': toggleMap(); break;
       case 'KeyH': triggerHorn(); break;
-      case 'Space':
-        if (currentMode === 'bike') triggerBell();
-        break;
       default: break;
     }
   });
@@ -461,6 +384,7 @@ function initApp(): void {
   window.addEventListener('blur', () => {
     keysDown.clear();
     boostHeldByPointer = false;
+    driftHeldByPointer = false;
     sound.stopRocketBoost();
     lastBoostActive = false;
   });
@@ -468,7 +392,6 @@ function initApp(): void {
   applyEraUI();
   applyCameraUI();
   applySoundUI();
-  applyModeUI();
   syncProgressUI();
 
   let prev = performance.now();
@@ -482,7 +405,7 @@ function initApp(): void {
       left: keysDown.has('KeyA') || keysDown.has('ArrowLeft'),
       right: keysDown.has('KeyD') || keysDown.has('ArrowRight'),
       boost: keysDown.has('ShiftLeft') || keysDown.has('ShiftRight') || boostHeldByPointer,
-      space: keysDown.has('Space'),
+      space: keysDown.has('Space') || driftHeldByPointer,
     });
 
     if (movedMeters > 0.01 && movedMeters < 120) {
@@ -495,14 +418,10 @@ function initApp(): void {
     }
 
     sfxTimer += dtSec;
-    if (hud.isMoving && !hud.isAirborne) {
-      const iv = currentMode === 'walk' ? 0.42 : currentMode === 'scooter' ? 0.54 : currentMode === 'bike' ? 0.45 : 0.34;
-      if (sfxTimer >= iv) {
+    if (hud.isMoving && !hud.isAirborne && !hud.isBoosting) {
+      if (sfxTimer >= 0.34) {
         sfxTimer = 0;
-        if (currentMode === 'walk') sound.playFootstep(hud.isBoosting);
-        else if (currentMode === 'scooter') sound.playScooterKick(hud.isBoosting);
-        else if (currentMode === 'bike') sound.playBikeClick(hud.isBoosting);
-        else if (!hud.isBoosting) sound.playVanCruise();
+        sound.playVanCruise();
       }
     }
 

@@ -16,6 +16,7 @@ export interface RoadSegment {
 export interface BuildingFootprint {
   id: number;
   kind: 'downtown' | 'commercial' | 'house';
+  facing?: 'n' | 's' | 'e' | 'w';
   x: number;
   z: number;
   width: number;
@@ -61,15 +62,14 @@ export interface JoplinWorldLayout {
 }
 
 const AUTHENTIC_JOPLIN_SIGNS = [
-  'JOPLIN, MO • EST. 1873',
-  'HISTORIC ROUTE 66',
-  "FRED & RED'S CHILI",
-  'BOOKHOUSE CINEMA',
-  'CANDY HOUSE GOURMET',
+  "FRED & RED'S",
   'PEARL BROTHERS',
+  'BOOKHOUSE CINEMA',
+  'CANDY HOUSE',
   'SPIVA ARTS',
-  'FOUR STATE AREA',
-  'SHOW-ME STATE',
+  'ROUTE 66 COFFEE',
+  'MAIN ST ANTIQUES',
+  'JOPLIN HARDWARE',
 ];
 
 function hash(n: number): number {
@@ -186,8 +186,36 @@ export function buildJoplinWorldLayout(era: '2010' | '2026'): JoplinWorldLayout 
     return true;
   };
 
-  // Downtown Main St: varied 1-4 story Midwest silhouettes + open gravel/asphalt parking lots!
+  // Hand-crafted Downtown Main St (4th St to 7th St) with authentic transom signs & alley gaps!
+  const heroMainSlots: Array<{ z: number; side: -1 | 1; stories: number; label: string; facade: number; stepped?: boolean }> = [
+    { z: 18, side: -1, stories: 3, label: "FRED & RED'S", facade: 0, stepped: true },
+    { z: 54, side: -1, stories: 2, label: 'PEARL BROTHERS', facade: 3, stepped: false },
+    { z: 112, side: -1, stories: 4, label: 'BOOKHOUSE CINEMA', facade: 4, stepped: true },
+    { z: 146, side: -1, stories: 2, label: 'CANDY HOUSE', facade: 1, stepped: true },
+    { z: 22, side: 1, stories: 3, label: 'SPIVA ARTS', facade: 1, stepped: true },
+    { z: 58, side: 1, stories: 2, label: 'ROUTE 66 COFFEE', facade: 0, stepped: false },
+    { z: 116, side: 1, stories: 3, label: 'MAIN ST ANTIQUES', facade: 5, stepped: true },
+    { z: 148, side: 1, stories: 2, label: 'JOPLIN HARDWARE', facade: 3, stepped: false },
+  ];
+  for (const hs of heroMainSlots) {
+    addIfClearOfRoads({
+      id: id++,
+      kind: 'downtown',
+      facing: hs.side < 0 ? 'e' : 'w',
+      x: hs.side * 31,
+      z: hs.z,
+      width: 22,
+      depth: 24,
+      height: hs.stories * 4.2 + 2.2,
+      facadeIdx: hs.facade,
+      steppedParapet: hs.stepped,
+      neonLabel: hs.label,
+    });
+  }
+
+  // Remaining Downtown Main St: varied 1-4 story Midwest silhouettes + open gravel/asphalt parking lots!
   for (let z = -340; z <= 560; z += 46) {
+    if (z >= 0 && z <= 170) continue; // preserve hand-crafted 4th–7th St hero blocks
     for (const side of [-1, 1]) {
       const lotRoll = hash(z * 1.9 + side * 37);
       const bx = side * 42;
@@ -205,6 +233,7 @@ export function buildJoplinWorldLayout(era: '2010' | '2026'): JoplinWorldLayout 
       addIfClearOfRoads({
         id: id++,
         kind: 'downtown',
+        facing: side < 0 ? 'e' : 'w',
         x: bx,
         z,
         width: bw,
@@ -231,6 +260,7 @@ export function buildJoplinWorldLayout(era: '2010' | '2026'): JoplinWorldLayout 
       addIfClearOfRoads({
         id: id++,
         kind: Math.abs(x) < 420 ? 'downtown' : 'commercial',
+        facing: side < 0 ? 's' : 'n',
         x: bx,
         z: bz,
         width: 34 + hash(x + side) * 18,

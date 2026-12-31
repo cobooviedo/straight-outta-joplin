@@ -4,7 +4,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { SPAWN_LOCATION, TRAVERSAL_MODES } from './constants';
+import { ROCKET_VAN_CONFIG, SPAWN_LOCATION } from './constants';
+import { buildDowntownStreetClutter, buildStorefrontBuilding, createDowntownMaterials } from './downtownBuilder';
 import { getJoplinWorldBounds, latLngToWorld, normalizeHeading, worldToLatLng } from './geo';
 import { JoplinChunkStreamer } from './chunkStreamer';
 import { buildJoplinHeroLandmarks } from './joplinLandmarks';
@@ -19,7 +20,7 @@ import {
   createWetRoadPbrMaps,
 } from './pbrTextures';
 import { createAiTrafficCar, createPedestrian, createPlayerRig, type PlayerRig } from './pbrVehicles';
-import type { CameraMode, EraMode, GameHudState, TraversalModeId } from './types';
+import type { CameraMode, EraMode, GameHudState } from './types';
 
 export interface InputSnapshot {
   forward: boolean;
@@ -130,19 +131,16 @@ export class PbrGameEngine {
 
   private era: EraMode;
   private cameraMode: CameraMode;
-  private mode: TraversalModeId;
   private readonly callbacks: EngineCallbacks;
 
   constructor(
     container: HTMLElement,
     initialEra: EraMode,
     initialCamera: CameraMode,
-    initialMode: TraversalModeId,
     callbacks: EngineCallbacks,
   ) {
     this.era = initialEra;
     this.cameraMode = initialCamera;
-    this.mode = initialMode;
     this.callbacks = callbacks;
 
     // Full native resolution WebGLRenderer with ACES Filmic tone mapping & soft shadows!
@@ -168,9 +166,9 @@ export class PbrGameEngine {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.08,
-      0.2,
-      1.6,
+      0.05,
+      0.18,
+      2.4,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
@@ -281,7 +279,6 @@ export class PbrGameEngine {
     this.spawnPedestrians();
 
     this.player = createPlayerRig();
-    this.player.setMode(this.mode);
     this.scene.add(this.player.root);
 
     this.applyEraLighting();
@@ -330,49 +327,49 @@ export class PbrGameEngine {
     const u = this.sky.material.uniforms;
 
     if (is2026) {
-      // Crisp, realistic Midwest late-afternoon daylight!
-      u.turbidity.value = 4.6;
-      u.rayleigh.value = 1.65;
-      u.mieCoefficient.value = 0.004;
-      u.mieDirectionalG.value = 0.8;
-      const phi = THREE.MathUtils.degToRad(90 - 24);
-      const theta = THREE.MathUtils.degToRad(215);
+      // Crisp, high-contrast Midwest afternoon daylight (zero white horizon glare!)
+      u.turbidity.value = 2.2;
+      u.rayleigh.value = 1.9;
+      u.mieCoefficient.value = 0.0008;
+      u.mieDirectionalG.value = 0.45;
+      const phi = THREE.MathUtils.degToRad(90 - 48);
+      const theta = THREE.MathUtils.degToRad(260);
       this.sunVec.setFromSphericalCoords(1, phi, theta);
       u.sunPosition.value.copy(this.sunVec);
 
-      this.renderer.toneMappingExposure = 0.48;
-      this.scene.fog = new THREE.FogExp2(0xc4d0dc, 0.00045);
+      this.renderer.toneMappingExposure = 0.44;
+      this.scene.fog = new THREE.FogExp2(0xaec2d6, 0.00042);
       this.sunLight.color.setHex(0xfff0d6);
-      this.sunLight.intensity = 2.0;
-      this.hemiLight.color.setHex(0x9ec0e6);
-      this.hemiLight.groundColor.setHex(0x63594a);
-      this.hemiLight.intensity = 0.65;
-      this.bloomPass.strength = 0.08;
-      this.groundMat.color.setHex(0xaea99c);
-      for (const fm of this.facadeMats) fm.emissiveIntensity = 0.18;
-      for (const cm of this.cloudMats) { cm.color.setHex(0xe8e9e5); cm.opacity = 0.36; }
+      this.sunLight.intensity = 2.15;
+      this.hemiLight.color.setHex(0x96b8de);
+      this.hemiLight.groundColor.setHex(0x5c5345);
+      this.hemiLight.intensity = 0.64;
+      this.bloomPass.strength = 0.05;
+      this.groundMat.color.setHex(0xaaa598);
+      for (const fm of this.facadeMats) fm.emissiveIntensity = 0.16;
+      for (const cm of this.cloudMats) { cm.color.setHex(0xe4e6e2); cm.opacity = 0.3; }
     } else {
-      // Moody, overcast/humid pre-storm 2010 Missouri afternoon (muted grey-amber, NOT purple!)
-      u.turbidity.value = 9.0;
-      u.rayleigh.value = 1.05;
-      u.mieCoefficient.value = 0.009;
-      u.mieDirectionalG.value = 0.72;
-      const phi = THREE.MathUtils.degToRad(90 - 20);
-      const theta = THREE.MathUtils.degToRad(225);
+      // Moody, overcast/humid pre-storm 2010 Missouri afternoon
+      u.turbidity.value = 8.2;
+      u.rayleigh.value = 1.1;
+      u.mieCoefficient.value = 0.0055;
+      u.mieDirectionalG.value = 0.68;
+      const phi = THREE.MathUtils.degToRad(90 - 24);
+      const theta = THREE.MathUtils.degToRad(245);
       this.sunVec.setFromSphericalCoords(1, phi, theta);
       u.sunPosition.value.copy(this.sunVec);
 
-      this.renderer.toneMappingExposure = 0.5;
-      this.scene.fog = new THREE.FogExp2(0xa6a9a2, 0.00065);
+      this.renderer.toneMappingExposure = 0.46;
+      this.scene.fog = new THREE.FogExp2(0x9fa39c, 0.00065);
       this.sunLight.color.setHex(0xd6ccba);
-      this.sunLight.intensity = 1.1;
-      this.hemiLight.color.setHex(0x9ea6a8);
-      this.hemiLight.groundColor.setHex(0x524e44);
-      this.hemiLight.intensity = 0.72;
-      this.bloomPass.strength = 0.06;
-      this.groundMat.color.setHex(0x969589);
+      this.sunLight.intensity = 1.15;
+      this.hemiLight.color.setHex(0x97a0a2);
+      this.hemiLight.groundColor.setHex(0x4e4a40);
+      this.hemiLight.intensity = 0.68;
+      this.bloomPass.strength = 0.05;
+      this.groundMat.color.setHex(0x929185);
       for (const fm of this.facadeMats) fm.emissiveIntensity = 0.14;
-      for (const cm of this.cloudMats) { cm.color.setHex(0xc4c7c2); cm.opacity = 0.62; }
+      for (const cm of this.cloudMats) { cm.color.setHex(0xc0c3be); cm.opacity = 0.58; }
     }
     this.bakeSkyEnvironment();
   }
@@ -608,72 +605,11 @@ export class PbrGameEngine {
       }
     }
 
-    // Multi-part PBR storefronts (cornices, weathered awnings, rooftop HVAC units, muted signage!)
-    const corniceMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.84, metalness: 0.1 });
-    const hvacMat = new THREE.MeshStandardMaterial({ color: 0x7a7f84, roughness: 0.65, metalness: 0.5 });
-    const awningColors = [0x6e3430, 0x344d5e, 0x3e5740, 0x8a6f35, 0x5c463b];
-
+    // Hand-crafted Downtown Main St (4th–7th St) storefronts with true 3D relief & transom signs
+    // + parallel-parked cars, vintage lamps, concrete trash cans, alley dumpsters & crosswalks!
+    const downtownMats = createDowntownMaterials(this.facadeMats, (label) => this.getNeonTex(label));
     for (const b of this.layout.buildings) {
-      const mat = this.facadeMats[b.facadeIdx % this.facadeMats.length];
-      const box = new THREE.Mesh(new THREE.BoxGeometry(b.width, b.height, b.depth), mat);
-      box.position.set(b.x, b.height * 0.5, b.z);
-      box.castShadow = true;
-      box.receiveShadow = true;
-      this.worldRoot.add(box);
-
-      // Rooftop parapet cornice
-      const cornice = new THREE.Mesh(new THREE.BoxGeometry(b.width + 1.1, 0.9, b.depth + 1.1), corniceMat);
-      cornice.position.set(b.x, b.height + 0.4, b.z);
-      this.worldRoot.add(cornice);
-
-      // Stepped Midwest brick parapet on select downtown storefronts!
-      if (b.steppedParapet) {
-        const faceSign = b.x < 0 ? 1 : -1;
-        const stepPar = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 2.2, b.depth * 0.56),
-          mat,
-        );
-        stepPar.position.set(b.x + faceSign * (b.width * 0.5 - 0.3), b.height + 1.6, b.z);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, b.depth * 0.6), corniceMat);
-        cap.position.set(b.x + faceSign * (b.width * 0.5 - 0.3), b.height + 2.8, b.z);
-        this.worldRoot.add(stepPar, cap);
-      }
-
-      // Stone water-table base trim band grounding the building visually
-      if (b.kind !== 'house') {
-        const waterTable = new THREE.Mesh(
-          new THREE.BoxGeometry(b.width + 0.6, 1.1, b.depth + 0.6),
-          new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 }),
-        );
-        waterTable.position.set(b.x, 0.55, b.z);
-        this.worldRoot.add(waterTable);
-
-        const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 2.4), hvacMat);
-        hvac.position.set(b.x + (b.id % 2 === 0 ? -3 : 3), b.height + 1.5, b.z);
-        this.worldRoot.add(hvac);
-      }
-
-      // Projecting storefront awning facing the street
-      if (b.kind === 'downtown') {
-        const faceSign = b.x < 0 ? 1 : -1;
-        const awning = new THREE.Mesh(
-          new THREE.BoxGeometry(2.6, 0.5, b.depth * 0.78),
-          new THREE.MeshStandardMaterial({ color: awningColors[b.id % awningColors.length], roughness: 0.55 }),
-        );
-        awning.position.set(b.x + faceSign * (b.width * 0.5 + 1.1), 3.8, b.z);
-        awning.castShadow = true;
-        this.worldRoot.add(awning);
-      }
-
-      // Glowing neon storefront sign!
-      if (b.neonLabel) {
-        const faceSign = b.x < 0 ? 1 : -1;
-        const signMat = new THREE.MeshBasicMaterial({ map: this.getNeonTex(b.neonLabel) });
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.6, 9.5), signMat);
-        sign.position.set(b.x + faceSign * (b.width * 0.5 + 0.9), Math.min(b.height - 1.4, 7.6), b.z);
-        this.worldRoot.add(sign);
-      }
-
+      this.worldRoot.add(buildStorefrontBuilding(b, downtownMats));
       this.colliders.push({
         minX: b.x - b.width * 0.5,
         maxX: b.x + b.width * 0.5,
@@ -681,6 +617,7 @@ export class PbrGameEngine {
         maxZ: b.z + b.depth * 0.5,
       });
     }
+    this.worldRoot.add(buildDowntownStreetClutter(downtownMats));
 
     // Open gravel/asphalt parking lots with parked cars & alley dumpsters!
     const lotMat = new THREE.MeshStandardMaterial({ color: 0x56585c, roughness: 0.94, metalness: 0.03 });
@@ -845,11 +782,6 @@ export class PbrGameEngine {
     this.applyEraLighting();
   }
 
-  public setMode(mode: TraversalModeId): void {
-    this.mode = mode;
-    this.player.setMode(mode);
-  }
-
   public setCameraMode(cam: CameraMode): void {
     this.cameraMode = cam;
   }
@@ -884,16 +816,14 @@ export class PbrGameEngine {
     const timeScale = this.slowMoTimer > 0 ? 0.4 : 1.0;
     const dtSec = realDtSec * timeScale;
 
-    const cfg = TRAVERSAL_MODES[this.mode];
+    const cfg = ROCKET_VAN_CONFIG;
     const prevX = this.px;
     const prevZ = this.pz;
 
     // Arcade Nitro drain / recharge
-    const wantsBoost = this.mode === 'van' && input.boost;
-    const isVanBoost = wantsBoost && this.nitro > 2;
+    const isVanBoost = input.boost && this.nitro > 2;
     if (isVanBoost) this.nitro = Math.max(0, this.nitro - realDtSec * 26);
     else this.nitro = Math.min(100, this.nitro + realDtSec * 19);
-    const isBoosting = this.mode === 'van' ? isVanBoost : input.boost && input.forward;
 
     const fwdX = Math.sin(this.headingRad);
     const fwdZ = -Math.cos(this.headingRad);
@@ -906,14 +836,11 @@ export class PbrGameEngine {
     const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const accelInput = (input.forward || isVanBoost ? 1 : 0) - (input.backward ? 1 : 0);
 
-    const speedTurnFactor =
-      this.mode === 'walk'
-        ? 1.0
-        : Math.min(1.0, Math.abs(forwardSpeed) / 3.8 + 0.25) * (forwardSpeed < -0.5 ? -1 : 1);
-    const driftTurnMul = this.mode === 'van' && input.space ? 1.52 : 1.0;
+    const speedTurnFactor = Math.min(1.0, Math.abs(forwardSpeed) / 3.8 + 0.25) * (forwardSpeed < -0.5 ? -1 : 1);
+    const driftTurnMul = input.space ? 1.52 : 1.0;
     this.headingRad += steerInput * cfg.turnRate * speedTurnFactor * driftTurnMul * dtSec;
 
-    const topSpeed = isBoosting ? cfg.boostMaxSpeed : cfg.maxSpeed;
+    const topSpeed = isVanBoost ? cfg.boostMaxSpeed : cfg.maxSpeed;
     if (input.forward || isVanBoost) {
       forwardSpeed = Math.min(topSpeed, forwardSpeed + cfg.acceleration * (isVanBoost ? 1.9 : 1) * dtSec);
     } else if (input.backward) {
@@ -926,7 +853,6 @@ export class PbrGameEngine {
     }
 
     const isDrifting =
-      this.mode === 'van' &&
       this.py < 0.1 &&
       (input.space || (Math.abs(steerInput) > 0.12 && Math.abs(forwardSpeed) > 19));
     const grip = isDrifting ? cfg.driftGrip * 0.42 : cfg.driftGrip;
@@ -939,12 +865,8 @@ export class PbrGameEngine {
     this.vx = nFwdX * forwardSpeed + nRightX * lateralSpeed;
     this.vz = nFwdZ * forwardSpeed + nRightZ * lateralSpeed;
 
-    // Jump & Route 66 Stunt Ramp detection
+    // Route 66 Stunt Ramp detection
     const wasAirborne = this.py > 0.15;
-    if (input.space && !wasAirborne && cfg.jumpVelocity > 0) {
-      this.vy = cfg.jumpVelocity;
-      this.callbacks.onJump();
-    }
 
     if (this.rampCooldown <= 0 && !wasAirborne && Math.abs(forwardSpeed) > 14) {
       for (let i = 0; i < this.ramps.length; i++) {
@@ -978,7 +900,7 @@ export class PbrGameEngine {
     // Move & smooth building AABB slide collisions
     let nextX = Math.max(this.worldBounds.minX, Math.min(this.worldBounds.maxX, this.px + this.vx * dtSec));
     let nextZ = Math.max(this.worldBounds.minZ, Math.min(this.worldBounds.maxZ, this.pz + this.vz * dtSec));
-    const radius = this.mode === 'van' ? 1.65 : 0.72;
+    const radius = 1.65;
 
     const resolveBox = (c: Collider): void => {
       const pl = nextX + radius - c.minX;
@@ -1033,7 +955,7 @@ export class PbrGameEngine {
       const dx = this.px - car.x;
       const dz = this.pz - car.z;
       const dist = Math.hypot(dx, dz);
-      const hitR = this.mode === 'van' ? 3.55 : 2.35;
+      const hitR = 3.55;
       if (dist < hitR && this.py < 2.2) {
         const nx = dist > 0.01 ? dx / dist : 1;
         const nz = dist > 0.01 ? dz / dist : 0;
@@ -1069,7 +991,7 @@ export class PbrGameEngine {
 
     // Tire smoke, drift skidmarks & realistic billowing rocket exhaust + fire puffs
     this.smokeTimer += dtSec;
-    if (this.mode === 'van' && this.smokeTimer > 0.04) {
+    if (this.smokeTimer > 0.04) {
       this.smokeTimer = 0;
       const rearX = this.px - nFwdX * 2.8;
       const rearZ = this.pz - nFwdZ * 2.8;
@@ -1100,10 +1022,10 @@ export class PbrGameEngine {
     this.sunLight.position.set(this.px + this.sunVec.x * 260, Math.max(85, this.sunVec.y * 260), this.pz + this.sunVec.z * 260);
     this.sunLight.target.position.set(this.px, 0, this.pz);
 
-    // Update hero player rig & live suspension
+    // Update hero Rocket Hippy Van rig & live suspension
     this.player.root.position.set(this.px, this.py, this.pz);
     this.player.root.rotation.y = -this.headingRad;
-    this.player.update(realDtSec, forwardSpeed, steerInput, accelInput, isVanBoost, isDrifting, this.py > 0.1);
+    this.player.update(realDtSec, forwardSpeed, steerInput, accelInput, isVanBoost, isDrifting);
 
     // Tight, centered chase camera OR hood/bumper cam (C)
     const speedRatio = Math.min(1, Math.abs(forwardSpeed) / Math.max(1, cfg.boostMaxSpeed));
@@ -1112,8 +1034,8 @@ export class PbrGameEngine {
     this.camera.updateProjectionMatrix();
 
     if (this.cameraMode === 'chase') {
-      const dist = this.mode === 'van' ? (isVanBoost ? 10.6 : 8.6) : this.mode === 'walk' ? 5.2 : 6.4;
-      const height = this.mode === 'van' ? 3.9 : 2.9;
+      const dist = isVanBoost ? 10.6 : 8.6;
+      const height = 3.9;
       const desiredPos = new THREE.Vector3(
         this.px - nFwdX * dist,
         this.py + height,
@@ -1121,7 +1043,7 @@ export class PbrGameEngine {
       );
       const desiredLook = new THREE.Vector3(
         this.px + nFwdX * 8,
-        this.py + (this.mode === 'van' ? 2.1 : 1.5),
+        this.py + 2.1,
         this.pz + nFwdZ * 8,
       );
       this.camPos.lerp(desiredPos, Math.min(1, realDtSec * 10));
@@ -1132,10 +1054,10 @@ export class PbrGameEngine {
       this.camera.lookAt(this.camLook);
     } else {
       const bob = Math.abs(forwardSpeed) > 0.5 && this.py < 0.1
-        ? Math.sin((this.headBobPhase += realDtSec * (this.mode === 'walk' ? 10 : 14))) * (this.mode === 'walk' ? 0.08 : 0.025)
+        ? Math.sin((this.headBobPhase += realDtSec * 14)) * 0.025
         : 0;
-      const hoodOffset = this.mode === 'van' ? 2.85 : 0.55;
-      const eyeH = this.mode === 'van' ? 2.15 : 1.72;
+      const hoodOffset = 2.85;
+      const eyeH = 2.15;
       this.camera.position.set(this.px + nFwdX * hoodOffset, this.py + eyeH + bob, this.pz + nFwdZ * hoodOffset);
       this.camera.lookAt(this.px + nFwdX * 30, this.py + eyeH - 0.35 + bob, this.pz + nFwdZ * 30);
     }

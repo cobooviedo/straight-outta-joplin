@@ -2,8 +2,6 @@ export type EraMode = '2010' | '2026';
 
 export type CameraMode = 'chase' | 'hood';
 
-export type TraversalModeId = 'walk' | 'scooter' | 'bike' | 'van';
-
 export interface LatLngLiteral {
   lat: number;
   lng: number;
@@ -21,11 +19,8 @@ export interface Landmark {
   radiusMeters: number;
 }
 
-export interface TraversalModeConfig {
-  id: TraversalModeId;
-  key: '1' | '2' | '3' | '4';
+export interface VehicleConfig {
   label: string;
-  shortLabel: string;
   maxSpeed: number; // m/s
   boostMaxSpeed: number;
   reverseSpeed: number;
@@ -33,8 +28,6 @@ export interface TraversalModeConfig {
   deceleration: number;
   turnRate: number; // rad/s
   driftGrip: number;
-  jumpVelocity: number;
-  accentColor: string;
 }
 
 export interface PlayerProgress {
@@ -42,7 +35,6 @@ export interface PlayerProgress {
   visitedLandmarkIds: string[];
   preferredEra: EraMode;
   preferredCamera: CameraMode;
-  preferredMode: TraversalModeId;
   muted: boolean;
 }
 

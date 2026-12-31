@@ -1,4 +1,4 @@
-import type { CameraMode, EraMode, PlayerProgress, TraversalModeId } from './types';
+import type { CameraMode, EraMode, PlayerProgress } from './types';
 
 const STORAGE_KEY = 'straight-outta-joplin:progress:v5';
 
@@ -7,7 +7,6 @@ const DEFAULT_PROGRESS: PlayerProgress = {
   visitedLandmarkIds: [],
   preferredEra: '2026',
   preferredCamera: 'chase',
-  preferredMode: 'van',
   muted: false,
 };
 
@@ -17,10 +16,6 @@ function isEra(v: unknown): v is EraMode {
 
 function isCamera(v: unknown): v is CameraMode {
   return v === 'chase' || v === 'hood';
-}
-
-function isMode(v: unknown): v is TraversalModeId {
-  return v === 'walk' || v === 'scooter' || v === 'bike' || v === 'van';
 }
 
 export function loadProgress(): PlayerProgress {
@@ -38,7 +33,6 @@ export function loadProgress(): PlayerProgress {
         : [],
       preferredEra: isEra(parsed.preferredEra) ? parsed.preferredEra : DEFAULT_PROGRESS.preferredEra,
       preferredCamera: isCamera(parsed.preferredCamera) ? parsed.preferredCamera : DEFAULT_PROGRESS.preferredCamera,
-      preferredMode: isMode(parsed.preferredMode) ? parsed.preferredMode : DEFAULT_PROGRESS.preferredMode,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
     };
   } catch {
@@ -60,7 +54,6 @@ export function resetProgress(keepPrefs: PlayerProgress): PlayerProgress {
     visitedLandmarkIds: [],
     preferredEra: keepPrefs.preferredEra,
     preferredCamera: keepPrefs.preferredCamera,
-    preferredMode: keepPrefs.preferredMode,
     muted: keepPrefs.muted,
   };
   saveProgress(next);

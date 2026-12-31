@@ -1,34 +1,3 @@
-import type { TraversalModeId } from './types';
-
-export function getModeIconSvg(mode: TraversalModeId): string {
-  switch (mode) {
-    case 'walk':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <circle cx="13" cy="4.5" r="2.2" fill="currentColor"/>
-        <path d="M9.5 10.5l2.8-2 2.4 2.2 2.8 1.2M12.3 8.5l-1 5.2 3.4 2.8 1.2 4.5M11.3 13.7l-3.1 4.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      </svg>`;
-    case 'scooter':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <circle cx="6.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" fill="none"/>
-        <circle cx="18.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" fill="none"/>
-        <path d="M8.8 18.5h7.4L14.2 6.5h-2.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      </svg>`;
-    case 'bike':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <circle cx="5.5" cy="17" r="3.4" stroke="currentColor" stroke-width="2" fill="none"/>
-        <circle cx="18.5" cy="17" r="3.4" stroke="currentColor" stroke-width="2" fill="none"/>
-        <path d="M5.5 17l4.6-6.5h5.2L18.5 17M10.1 10.5l2.6 6.5H5.5M15.3 10.5l-1.5-3.5h-2.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      </svg>`;
-    case 'van':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <path d="M3 16V9.5c0-1.4 1.1-2.5 2.5-2.5h9.2l4.1 4.2c.8.8 1.2 1.8 1.2 2.9V16H3z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/>
-        <path d="M13 4.5l4.8 1.2-3.3 2.5z" fill="currentColor"/>
-        <circle cx="7.5" cy="17" r="2" fill="currentColor"/>
-        <circle cx="16.5" cy="17" r="2" fill="currentColor"/>
-      </svg>`;
-  }
-}
-
 export function getUiIconSvg(
   name: 'map' | 'clock' | 'cam' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset',
 ): string {

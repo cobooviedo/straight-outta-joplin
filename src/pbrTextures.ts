@@ -32,6 +32,82 @@ export interface RoadPbrMaps {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+}
+
+/**
+ * Convert a grayscale height canvas into a tangent-space normal map via Sobel gradient.
+ * Gives brick mortar, limestone sills, and Missouri road cracks real 3D lighting relief!
+ */
+function heightToNormalCanvas(src: HTMLCanvasElement, strength = 2.4): HTMLCanvasElement {
+  const w = src.width;
+  const h = src.height;
+  const srcCtx = src.getContext('2d')!;
+  const srcData = srcCtx.getImageData(0, 0, w, h).data;
+  const [dst, dstCtx] = makeCanvas(w, h);
+  const out = dstCtx.createImageData(w, h);
+
+  const sample = (x: number, y: number): number => {
+    const wx = ((x % w) + w) % w;
+    const wy = ((y % h) + h) % h;
+    return srcData[(wy * w + wx) * 4] / 255;
+  };
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = (sample(x + 1, y) - sample(x - 1, y)) * strength;
+      const dy = (sample(x, y + 1) - sample(x, y - 1)) * strength;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const i = (y * w + x) * 4;
+      out.data[i] = Math.max(0, Math.min(255, Math.round((-dx * inv * 0.5 + 0.5) * 255)));
+      out.data[i + 1] = Math.max(0, Math.min(255, Math.round((-dy * inv * 0.5 + 0.5) * 255)));
+      out.data[i + 2] = Math.max(0, Math.min(255, Math.round((inv * 0.5 + 0.5) * 255)));
+      out.data[i + 3] = 255;
+    }
+  }
+  dstCtx.putImageData(out, 0, 0);
+  return dst;
+}
+
+export function createMissouriSkyTexture(era: '2010' | '2026'): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 512);
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  if (era === '2026') {
+    // Crisp, clear Missouri daylight blue sky — zero blinding white horizon glare!
+    grad.addColorStop(0.0, '#1e5294');
+    grad.addColorStop(0.24, '#3674b8');
+    grad.addColorStop(0.45, '#689fd1');
+    grad.addColorStop(0.55, '#a8cbe6'); // clean pale atmospheric horizon
+    grad.addColorStop(0.62, '#9fb6c9');
+    grad.addColorStop(1.0, '#6a746c');
+  } else {
+    // Moody, humid 2010 pre-storm Missouri late afternoon
+    grad.addColorStop(0.0, '#3a4a5e');
+    grad.addColorStop(0.28, '#58697a');
+    grad.addColorStop(0.48, '#828e96');
+    grad.addColorStop(0.57, '#a8aa9e');
+    grad.addColorStop(0.68, '#8f8c7d');
+    grad.addColorStop(1.0, '#5a584f');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 512);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const [c, ctx] = makeCanvas(size, size);
+  const g = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 2 - 4);
+  g.addColorStop(0, 'rgba(6, 8, 10, 0.78)');
+  g.addColorStop(0.55, 'rgba(6, 8, 10, 0.42)');
+  g.addColorStop(1, 'rgba(6, 8, 10, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /**
@@ -169,10 +245,12 @@ export function createWetRoadPbrMaps(): RoadPbrMaps {
     }
   }
 
+  const nc = heightToNormalCanvas(bc, 3.2);
   return {
     map: finalizeSmooth(ac, 1, 1, true),
     roughnessMap: finalizeSmooth(rc, 1, 1, false),
     bumpMap: finalizeSmooth(bc, 1, 1, false),
+    normalMap: finalizeSmooth(nc, 1, 1, false),
   };
 }
 
@@ -213,7 +291,9 @@ export interface FacadePbrMaps {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
+  metalnessMap: THREE.CanvasTexture;
 }
 
 /**
@@ -234,6 +314,7 @@ export function createFacadePbrMaps(
   const [ec, ectx] = makeCanvas(size, size);
   const [bc, bctx] = makeCanvas(size, size);
   const [rc, rctx] = makeCanvas(size, size);
+  const [mc, mctx] = makeCanvas(size, size);
 
   actx.fillStyle = baseHex;
   actx.fillRect(0, 0, size, size);
@@ -241,8 +322,10 @@ export function createFacadePbrMaps(
   ectx.fillRect(0, 0, size, size);
   bctx.fillStyle = 'rgb(145,145,145)';
   bctx.fillRect(0, 0, size, size);
-  rctx.fillStyle = 'rgb(226,226,226)';
+  rctx.fillStyle = 'rgb(232,232,232)';
   rctx.fillRect(0, 0, size, size);
+  mctx.fillStyle = 'rgb(10,10,10)'; // brick/limestone is matte non-metal
+  mctx.fillRect(0, 0, size, size);
 
   // Brick/stone running-bond courses
   if (!modernGlass) {
@@ -329,10 +412,12 @@ export function createFacadePbrMaps(
       actx.fillRect(wx - 3, wy - 5, ww + 6, 5);
       actx.fillRect(wx - 3, wy + wh, ww + 6, 4);
 
-      // Dark reflective glass (low roughness = natural daylight sky reflection!)
-      rctx.fillStyle = 'rgb(34,34,34)';
+      // Dark glossy sky-reflective glass (roughness ~0.08, metalness ~0.85!)
+      rctx.fillStyle = 'rgb(20,20,20)';
       rctx.fillRect(wx, wy, ww, wh);
-      bctx.fillStyle = 'rgb(36,36,36)';
+      mctx.fillStyle = 'rgb(218,218,218)';
+      mctx.fillRect(wx, wy, ww, wh);
+      bctx.fillStyle = 'rgb(30,30,30)';
       bctx.fillRect(wx, wy, ww, wh);
 
       const litRoll = hash(r * 19.7 + c * 9.3 + seed * 3.1);
@@ -385,11 +470,14 @@ export function createFacadePbrMaps(
     }
   }
 
+  const nc = heightToNormalCanvas(bc, 3.6);
   return {
     map: finalizeSmooth(ac, 1, 1, true),
     emissiveMap: finalizeSmooth(ec, 1, 1, true),
     bumpMap: finalizeSmooth(bc, 1, 1, false),
+    normalMap: finalizeSmooth(nc, 1, 1, false),
     roughnessMap: finalizeSmooth(rc, 1, 1, false),
+    metalnessMap: finalizeSmooth(mc, 1, 1, false),
   };
 }
 

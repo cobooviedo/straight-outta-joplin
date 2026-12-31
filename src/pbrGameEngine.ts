@@ -3,7 +3,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { ROCKET_VAN_CONFIG, SPAWN_LOCATION } from './constants';
 import { buildDowntownStreetClutter, buildStorefrontBuilding, createDowntownMaterials } from './downtownBuilder';
 import { getJoplinWorldBounds, latLngToWorld, normalizeHeading, worldToLatLng } from './geo';
@@ -15,6 +14,7 @@ import {
   createCloudTexture,
   createFacadePbrMaps,
   createGroundTexture,
+  createMissouriSkyTexture,
   createNeonSignTexture,
   createSidewalkTexture,
   createWetRoadPbrMaps,
@@ -83,10 +83,14 @@ export class PbrGameEngine {
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
-  private readonly sky: Sky;
+  private readonly skyMesh: THREE.Mesh;
+  private readonly skyMat: THREE.MeshBasicMaterial;
+  private readonly skyTex2026: THREE.CanvasTexture;
+  private readonly skyTex2010: THREE.CanvasTexture;
   private readonly cloudGroup = new THREE.Group();
   private readonly cloudMats: THREE.SpriteMaterial[] = [];
   private readonly sunVec = new THREE.Vector3();
+  private readonly camVel = new THREE.Vector3();
 
   private readonly worldRoot = new THREE.Group();
   private readonly aiRoot = new THREE.Group();
@@ -152,83 +156,90 @@ export class PbrGameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.48;
+    this.renderer.toneMappingExposure = 0.96;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = 'pbr-canvas';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.3, 2200);
+    this.camera = new THREE.PerspectiveCamera(62, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.3, 2400);
 
-    // Post-processing: RenderPass -> ultra-subtle UnrealBloomPass (ONLY headlights/flames, zero building glow!) -> OutputPass
+    // Post-processing: crisp ACES Filmic exposure, bloom strictly on brake lights/headlights/rocket fire!
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.05,
-      0.18,
-      2.4,
+      0.06,
+      0.2,
+      1.8,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
 
-    // Three.js physical atmospheric Sky shader (zero purple synthwave!)
-    this.sky = new Sky();
-    this.sky.scale.setScalar(1800);
-    this.scene.add(this.sky);
+    // Crisp Missouri blue-sky gradient dome (zero blinding white horizon glare!)
+    this.skyTex2026 = createMissouriSkyTexture('2026');
+    this.skyTex2010 = createMissouriSkyTexture('2010');
+    this.skyMat = new THREE.MeshBasicMaterial({
+      map: this.skyTex2026,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 20), this.skyMat);
+    this.scene.add(this.skyMesh);
 
-    // Soft drifting volumetric-style Missouri cloud layer
+    // Layered volumetric-style drifting cumulus clouds
     const cloudTex = createCloudTexture();
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 28; i++) {
       const mat = new THREE.SpriteMaterial({
         map: cloudTex,
-        color: 0xf4f4f0,
+        color: 0xf4f6f8,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.45,
         fog: false,
         depthWrite: false,
       });
       this.cloudMats.push(mat);
       const sp = new THREE.Sprite(mat);
-      const ang = (i / 24) * Math.PI * 2 + (i % 3) * 0.25;
-      const dist = 360 + (i % 4) * 140;
-      const height = 135 + (i % 5) * 32;
+      const ang = (i / 28) * Math.PI * 2 + (i % 3) * 0.22;
+      const dist = 420 + (i % 4) * 165;
+      const height = 125 + (i % 5) * 34;
       sp.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
-      const sc = 170 + (i % 4) * 65;
-      sp.scale.set(sc * 1.9, sc * 0.65, 1);
+      const sc = 165 + (i % 4) * 70;
+      sp.scale.set(sc * 2.1, sc * 0.72, 1);
       this.cloudGroup.add(sp);
     }
     this.scene.add(this.cloudGroup);
 
-    // Realistic Missouri daylight directional sun + cool sky/earth hemisphere bounce
-    this.hemiLight = new THREE.HemisphereLight(0x9ec0e6, 0x625747, 0.85);
+    // High-contrast golden-afternoon directional sun (~30 deg elevation) + crisp sky fill
+    this.hemiLight = new THREE.HemisphereLight(0x88b4e4, 0x5c5142, 0.78);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.55);
+    this.sunLight = new THREE.DirectionalLight(0xffe7c2, 2.65);
     this.sunLight.position.set(180, 140, 260);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 600;
-    const d = 145;
+    this.sunLight.shadow.camera.far = 520;
+    const d = 88; // tighter frustum = razor-sharp grounded shadows around player!
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Weathered, cracked Missouri grey-charcoal asphalt PBR material
+    // Weathered cracked asphalt with crisp Sobel normal-map relief!
     const roadMaps = createWetRoadPbrMaps();
     this.roadMat = new THREE.MeshStandardMaterial({
       map: roadMaps.map,
       roughnessMap: roadMaps.roughnessMap,
-      bumpMap: roadMaps.bumpMap,
-      bumpScale: 0.12,
+      normalMap: roadMaps.normalMap,
+      normalScale: new THREE.Vector2(1.45, 1.45),
       metalness: 0.08,
       roughness: 1.0,
     });
@@ -246,7 +257,7 @@ export class PbrGameEngine {
       metalness: 0.01,
     });
 
-    // 6 desaturated, weathered Midwest PBR facade materials with ground grime & dark reflective glass!
+    // 6 weathered Midwest facades with real normalMap brick relief + glossy sky-reflective windows!
     const specs: Array<[string, string, string, number, number, boolean]> = [
       ['#78483d', '#633a31', '#a49b8c', 4, 4, false], // weathered red brick
       ['#9e9381', '#8a7f6f', '#b8b0a1', 3, 4, false], // aged Midwest limestone
@@ -261,12 +272,13 @@ export class PbrGameEngine {
         map: m.map,
         emissiveMap: m.emissiveMap,
         emissive: new THREE.Color(0xcfa368),
-        emissiveIntensity: 0.22,
-        bumpMap: m.bumpMap,
-        bumpScale: 0.16,
+        emissiveIntensity: 0.16,
+        normalMap: m.normalMap,
+        normalScale: new THREE.Vector2(1.4, 1.4),
         roughnessMap: m.roughnessMap,
         roughness: 1.0,
-        metalness: modern ? 0.24 : 0.05,
+        metalnessMap: m.metalnessMap,
+        metalness: 1.0, // modulated by metalnessMap: brick matte 0.04, glass reflective 0.85!
       });
     });
 
@@ -298,78 +310,61 @@ export class PbrGameEngine {
   }
 
   private bakeSkyEnvironment(): void {
-    // Clamp the PMREM IBL source to a realistic soft daylight sky sphere instead of raw HDR Sky
-    // so white limestone/stucco/paint never blow out into nuclear white glow!
+    // Bake crisp reflections straight from our Missouri blue-sky gradient dome!
     const envScene = new THREE.Scene();
     const is2026 = this.era === '2026';
     const envDome = new THREE.Mesh(
-      new THREE.SphereGeometry(20, 16, 12),
+      new THREE.SphereGeometry(20, 18, 12),
       new THREE.MeshBasicMaterial({
-        color: is2026 ? 0x9bb2c9 : 0x8e9699,
+        map: is2026 ? this.skyTex2026 : this.skyTex2010,
         side: THREE.BackSide,
       }),
     );
-    const groundHalf = new THREE.Mesh(
-      new THREE.SphereGeometry(19.5, 16, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
-      new THREE.MeshBasicMaterial({
-        color: is2026 ? 0x5c574b : 0x4c4a42,
-        side: THREE.BackSide,
-      }),
-    );
-    envScene.add(envDome, groundHalf);
-    const rt = this.pmrem.fromScene(envScene, 0.04);
+    envScene.add(envDome);
+    const rt = this.pmrem.fromScene(envScene, 0.03);
     if (this.scene.environment) this.scene.environment.dispose();
     this.scene.environment = rt.texture;
   }
 
   private applyEraLighting(): void {
     const is2026 = this.era === '2026';
-    const u = this.sky.material.uniforms;
+    this.skyMat.map = is2026 ? this.skyTex2026 : this.skyTex2010;
+    this.skyMat.needsUpdate = true;
 
     if (is2026) {
-      // Crisp, high-contrast Midwest afternoon daylight (zero white horizon glare!)
-      u.turbidity.value = 2.2;
-      u.rayleigh.value = 1.9;
-      u.mieCoefficient.value = 0.0008;
-      u.mieDirectionalG.value = 0.45;
-      const phi = THREE.MathUtils.degToRad(90 - 48);
-      const theta = THREE.MathUtils.degToRad(260);
+      // High-contrast golden-afternoon Missouri sun (~30 deg elevation) casting long grounded shadows!
+      const phi = THREE.MathUtils.degToRad(90 - 30);
+      const theta = THREE.MathUtils.degToRad(242); // west-southwest side-lighting across Main St!
       this.sunVec.setFromSphericalCoords(1, phi, theta);
-      u.sunPosition.value.copy(this.sunVec);
 
-      this.renderer.toneMappingExposure = 0.44;
-      this.scene.fog = new THREE.FogExp2(0xaec2d6, 0.00042);
-      this.sunLight.color.setHex(0xfff0d6);
-      this.sunLight.intensity = 2.15;
-      this.hemiLight.color.setHex(0x96b8de);
-      this.hemiLight.groundColor.setHex(0x5c5345);
-      this.hemiLight.intensity = 0.64;
-      this.bloomPass.strength = 0.05;
-      this.groundMat.color.setHex(0xaaa598);
+      this.renderer.toneMappingExposure = 0.94;
+      this.scene.fog = new THREE.FogExp2(0x9fbcd6, 0.00042);
+      this.sunLight.color.setHex(0xffe7c2);
+      this.sunLight.intensity = 2.65;
+      this.hemiLight.color.setHex(0x88b4e4);
+      this.hemiLight.groundColor.setHex(0x5c5142);
+      this.hemiLight.intensity = 0.72;
+      this.bloomPass.strength = 0.06;
+      this.groundMat.color.setHex(0xb4b0a2);
       for (const fm of this.facadeMats) fm.emissiveIntensity = 0.16;
-      for (const cm of this.cloudMats) { cm.color.setHex(0xe4e6e2); cm.opacity = 0.3; }
+      for (const cm of this.cloudMats) { cm.color.setHex(0xf4f6f8); cm.opacity = 0.45; }
     } else {
-      // Moody, overcast/humid pre-storm 2010 Missouri afternoon
-      u.turbidity.value = 8.2;
-      u.rayleigh.value = 1.1;
-      u.mieCoefficient.value = 0.0055;
-      u.mieDirectionalG.value = 0.68;
+      // Moody overcast/humid 2010 pre-storm late afternoon
       const phi = THREE.MathUtils.degToRad(90 - 24);
-      const theta = THREE.MathUtils.degToRad(245);
+      const theta = THREE.MathUtils.degToRad(235);
       this.sunVec.setFromSphericalCoords(1, phi, theta);
-      u.sunPosition.value.copy(this.sunVec);
 
-      this.renderer.toneMappingExposure = 0.46;
-      this.scene.fog = new THREE.FogExp2(0x9fa39c, 0.00065);
+      this.renderer.toneMappingExposure = 0.88;
+      this.scene.fog = new THREE.FogExp2(0x9fa39c, 0.00062);
       this.sunLight.color.setHex(0xd6ccba);
-      this.sunLight.intensity = 1.15;
-      this.hemiLight.color.setHex(0x97a0a2);
+      this.sunLight.intensity = 1.45;
+      this.hemiLight.color.setHex(0x95a0a6);
       this.hemiLight.groundColor.setHex(0x4e4a40);
-      this.hemiLight.intensity = 0.68;
+      this.hemiLight.intensity = 0.78;
       this.bloomPass.strength = 0.05;
-      this.groundMat.color.setHex(0x929185);
+      this.groundMat.color.setHex(0x969589);
       for (const fm of this.facadeMats) fm.emissiveIntensity = 0.14;
-      for (const cm of this.cloudMats) { cm.color.setHex(0xc0c3be); cm.opacity = 0.58; }
+      for (const cm of this.cloudMats) { cm.color.setHex(0xc4c7c2); cm.opacity = 0.68; }
     }
     this.bakeSkyEnvironment();
   }
@@ -804,6 +799,7 @@ export class PbrGameEngine {
   private updateCamInstant(): void {
     const fx = Math.sin(this.headingRad);
     const fz = -Math.cos(this.headingRad);
+    this.camVel.set(0, 0, 0);
     this.camPos.set(this.px - fx * 9.5, this.py + 4.2, this.pz - fz * 9.5);
     this.camLook.set(this.px + fx * 6, this.py + 1.8, this.pz + fz * 6);
   }
@@ -836,26 +832,33 @@ export class PbrGameEngine {
     const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const accelInput = (input.forward || isVanBoost ? 1 : 0) - (input.backward ? 1 : 0);
 
-    const speedTurnFactor = Math.min(1.0, Math.abs(forwardSpeed) / 3.8 + 0.25) * (forwardSpeed < -0.5 ? -1 : 1);
-    const driftTurnMul = input.space ? 1.52 : 1.0;
+    // Progressive speed-sensitive steering + heavy planted drift slip physics!
+    const absSpd = Math.abs(forwardSpeed);
+    const speedSens = 1 / (1 + absSpd * 0.018);
+    const speedTurnFactor = Math.min(1.0, absSpd / 4.2 + 0.18) * speedSens * (forwardSpeed < -0.5 ? -1 : 1);
+    const driftTurnMul = input.space ? 1.65 : 1.0;
     this.headingRad += steerInput * cfg.turnRate * speedTurnFactor * driftTurnMul * dtSec;
 
     const topSpeed = isVanBoost ? cfg.boostMaxSpeed : cfg.maxSpeed;
     if (input.forward || isVanBoost) {
-      forwardSpeed = Math.min(topSpeed, forwardSpeed + cfg.acceleration * (isVanBoost ? 1.9 : 1) * dtSec);
+      forwardSpeed = Math.min(topSpeed, forwardSpeed + cfg.acceleration * (isVanBoost ? 1.92 : 0.92) * dtSec);
     } else if (input.backward) {
-      if (forwardSpeed > 1) forwardSpeed = Math.max(0, forwardSpeed - cfg.acceleration * 2.0 * dtSec);
-      else forwardSpeed = Math.max(-cfg.reverseSpeed, forwardSpeed - cfg.acceleration * 0.9 * dtSec);
+      if (forwardSpeed > 1) forwardSpeed = Math.max(0, forwardSpeed - cfg.acceleration * 2.1 * dtSec);
+      else forwardSpeed = Math.max(-cfg.reverseSpeed, forwardSpeed - cfg.acceleration * 0.85 * dtSec);
     } else {
-      const drag = cfg.deceleration * dtSec;
+      const drag = cfg.deceleration * 0.92 * dtSec;
       if (Math.abs(forwardSpeed) <= drag) forwardSpeed = 0;
       else forwardSpeed -= Math.sign(forwardSpeed) * drag;
     }
 
     const isDrifting =
-      this.py < 0.1 &&
-      (input.space || (Math.abs(steerInput) > 0.12 && Math.abs(forwardSpeed) > 19));
-    const grip = isDrifting ? cfg.driftGrip * 0.42 : cfg.driftGrip;
+      this.py < 0.12 &&
+      (input.space && absSpd > 9 || (Math.abs(steerInput) > 0.12 && absSpd > 21));
+    // Lower lateral grip during drift creates authentic heavy-van tail-slide + counter-steer!
+    const grip = isDrifting ? cfg.driftGrip * 0.3 : cfg.driftGrip * 1.15;
+    if (isDrifting) {
+      lateralSpeed -= steerInput * absSpd * 0.42 * dtSec;
+    }
     lateralSpeed *= Math.max(0, 1 - grip * dtSec);
 
     const nFwdX = Math.sin(this.headingRad);
@@ -885,7 +888,7 @@ export class PbrGameEngine {
     }
     if (this.lastRampHitKey && this.rampCooldown <= 0.4) this.lastRampHitKey = '';
 
-    this.vy -= 22 * dtSec;
+    this.vy -= 28 * dtSec;
     this.py += this.vy * dtSec;
     if (this.py <= 0) {
       if (wasAirborne && this.airborneFromRamp) {
@@ -1016,38 +1019,45 @@ export class PbrGameEngine {
     if (this.waterfallTex) {
       this.waterfallTex.offset.y += realDtSec * 0.55;
     }
-    this.sky.position.set(this.px, 0, this.pz);
+    this.skyMesh.position.set(this.px, 0, this.pz);
     this.cloudGroup.position.set(this.px, 0, this.pz);
     this.cloudGroup.rotation.y += realDtSec * 0.004;
-    this.sunLight.position.set(this.px + this.sunVec.x * 260, Math.max(85, this.sunVec.y * 260), this.pz + this.sunVec.z * 260);
+    this.sunLight.position.set(this.px + this.sunVec.x * 220, Math.max(95, this.sunVec.y * 220), this.pz + this.sunVec.z * 220);
     this.sunLight.target.position.set(this.px, 0, this.pz);
 
-    // Update hero Rocket Hippy Van rig & live suspension
+    // Update hero Rocket Hippy Van rig, live suspension & grounded contact shadow
     this.player.root.position.set(this.px, this.py, this.pz);
     this.player.root.rotation.y = -this.headingRad;
-    this.player.update(realDtSec, forwardSpeed, steerInput, accelInput, isVanBoost, isDrifting);
+    this.player.update(realDtSec, forwardSpeed, steerInput, accelInput, isVanBoost, isDrifting, this.py);
 
-    // Tight, centered chase camera OR hood/bumper cam (C)
+    // Smooth spring-damped chase camera (lags slightly behind turns & pulls back on boost!)
     const speedRatio = Math.min(1, Math.abs(forwardSpeed) / Math.max(1, cfg.boostMaxSpeed));
-    const targetFov = this.slowMoTimer > 0 ? 78 : isVanBoost ? 78 : 62 + speedRatio * 9;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, realDtSec * 8);
+    const targetFov = this.slowMoTimer > 0 ? 76 : isVanBoost ? 77 : 61 + speedRatio * 9;
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, realDtSec * 7.5);
     this.camera.updateProjectionMatrix();
 
     if (this.cameraMode === 'chase') {
-      const dist = isVanBoost ? 10.6 : 8.6;
-      const height = 3.9;
+      const dist = isVanBoost ? 11.4 : 8.8 + speedRatio * 0.9;
+      const height = 3.85 + (isVanBoost ? 0.25 : 0);
+      const lateralLag = steerInput * Math.min(1, Math.abs(forwardSpeed) / 14) * (isDrifting ? 1.55 : 0.85);
       const desiredPos = new THREE.Vector3(
-        this.px - nFwdX * dist,
+        this.px - nFwdX * dist - nRightX * lateralLag,
         this.py + height,
-        this.pz - nFwdZ * dist,
+        this.pz - nFwdZ * dist - nRightZ * lateralLag,
       );
       const desiredLook = new THREE.Vector3(
-        this.px + nFwdX * 8,
-        this.py + 2.1,
-        this.pz + nFwdZ * 8,
+        this.px + nFwdX * 9,
+        this.py + 2.05,
+        this.pz + nFwdZ * 9,
       );
-      this.camPos.lerp(desiredPos, Math.min(1, realDtSec * 10));
-      this.camLook.lerp(desiredLook, Math.min(1, realDtSec * 13));
+      // Critically-damped spring follow
+      const stiffness = 62;
+      const damping = 14;
+      const force = desiredPos.clone().sub(this.camPos).multiplyScalar(stiffness);
+      this.camVel.addScaledVector(force, realDtSec);
+      this.camVel.multiplyScalar(Math.max(0, 1 - damping * realDtSec));
+      this.camPos.addScaledVector(this.camVel, realDtSec);
+      this.camLook.lerp(desiredLook, Math.min(1, realDtSec * 12));
       const sx = isVanBoost ? (Math.random() - 0.5) * 0.16 : 0;
       const sy = isVanBoost ? (Math.random() - 0.5) * 0.1 : 0;
       this.camera.position.set(this.camPos.x + sx, this.camPos.y + sy, this.camPos.z);

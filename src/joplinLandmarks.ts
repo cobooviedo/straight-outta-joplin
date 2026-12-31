@@ -302,8 +302,13 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   const sigRed = new THREE.MeshBasicMaterial({ color: 0xef4444 });
   for (const os of overheadSigns) {
     const sg = new THREE.Group();
-    sg.position.set(os.x, 0, os.z);
-    if (os.axis === 'ew') sg.rotation.y = Math.PI / 2;
+    // Place gantry cleanly at the intersection approach curb corners instead of the crossing road's centerline!
+    if (os.axis === 'ew') {
+      sg.position.set(os.x - 11.5, 0, os.z);
+      sg.rotation.y = Math.PI / 2;
+    } else {
+      sg.position.set(os.x, 0, os.z - 11.5);
+    }
 
     const span = os.roadWidth + 5.5;
     const poleL = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 9.6, 6), steelDark);

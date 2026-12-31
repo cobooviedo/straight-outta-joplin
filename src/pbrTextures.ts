@@ -724,3 +724,27 @@ export function createWaterfallTexture(): THREE.CanvasTexture {
   }
   return finalizeSmooth(c, 4, 1, true);
 }
+
+/**
+ * Weathered asphalt parking lot with faded white stall striping.
+ */
+export function createParkingLotTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = '#4e5156';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 2200; i++) {
+    const x = Math.floor(hash(i * 1.9) * size);
+    const y = Math.floor(hash(i * 4.3) * size);
+    const v = 64 + Math.floor(hash(i * 7.1) * 28);
+    ctx.fillStyle = `rgb(${v},${v + 1},${v + 2})`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  // Faded white stall stripes along both sides
+  ctx.fillStyle = 'rgba(212,212,206,0.62)';
+  for (let x = 24; x < size; x += 36) {
+    ctx.fillRect(x, 12, 4, 72);
+    ctx.fillRect(x, size - 84, 4, 72);
+  }
+  return finalizeSmooth(c, 1, 1, true);
+}

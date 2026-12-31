@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { SPAWN_LOCATION, TRAVERSAL_MODES } from './constants';
 import { getJoplinWorldBounds, latLngToWorld, normalizeHeading, worldToLatLng } from './geo';
+import { buildDetailedBuilding, createBuildingMaterialBank } from './joplinBuildings';
 import { buildJoplinHeroLandmarks } from './joplinLandmarks';
 import { buildJoplinWorldLayout, type JoplinWorldLayout, type StuntRampDef } from './joplinWorldData';
 import { PbrParticleSystem } from './pbrParticles';
@@ -14,6 +15,7 @@ import {
   createFacadePbrMaps,
   createGroundTexture,
   createNeonSignTexture,
+  createParkingLotTexture,
   createSidewalkTexture,
   createWetRoadPbrMaps,
 } from './pbrTextures';
@@ -332,13 +334,13 @@ export class PbrGameEngine {
       u.rayleigh.value = 1.65;
       u.mieCoefficient.value = 0.004;
       u.mieDirectionalG.value = 0.8;
-      const phi = THREE.MathUtils.degToRad(90 - 24);
-      const theta = THREE.MathUtils.degToRad(215);
+      const phi = THREE.MathUtils.degToRad(90 - 30);
+      const theta = THREE.MathUtils.degToRad(275);
       this.sunVec.setFromSphericalCoords(1, phi, theta);
       u.sunPosition.value.copy(this.sunVec);
 
       this.renderer.toneMappingExposure = 0.48;
-      this.scene.fog = new THREE.FogExp2(0xc4d0dc, 0.00145);
+      this.scene.fog = new THREE.FogExp2(0xc4d0dc, 0.00045);
       this.sunLight.color.setHex(0xfff0d6);
       this.sunLight.intensity = 2.0;
       this.hemiLight.color.setHex(0x9ec0e6);
@@ -360,7 +362,7 @@ export class PbrGameEngine {
       u.sunPosition.value.copy(this.sunVec);
 
       this.renderer.toneMappingExposure = 0.5;
-      this.scene.fog = new THREE.FogExp2(0xa6a9a2, 0.0021);
+      this.scene.fog = new THREE.FogExp2(0xa6a9a2, 0.0007);
       this.sunLight.color.setHex(0xd6ccba);
       this.sunLight.intensity = 1.1;
       this.hemiLight.color.setHex(0x9ea6a8);
@@ -411,6 +413,23 @@ export class PbrGameEngine {
       opacity: 0.04,
       depthWrite: false,
     });
+
+    // Helper to keep streetlights, utility poles, & hydrants cleanly on curb verges
+    // (never inside crossing road intersections or the spawn point!)
+    const isClearCurbSpot = (x: number, z: number, ownRoadName: string): boolean => {
+      if (Math.hypot(x, z) < 12) return false;
+      for (const other of this.layout.roads) {
+        if (other.name === ownRoadName) continue;
+        const ox = other.endX - other.startX;
+        const oz = other.endZ - other.startZ;
+        const lenSq = ox * ox + oz * oz;
+        const t = Math.max(0, Math.min(1, ((x - other.startX) * ox + (z - other.startZ) * oz) / lenSq));
+        if (Math.hypot(x - (other.startX + t * ox), z - (other.startZ + t * oz)) < other.width * 0.5 + 3.2) {
+          return false;
+        }
+      }
+      return true;
+    };
 
     for (const r of this.layout.roads) {
       const rotZ = Math.atan2(r.dirX, r.dirZ);
@@ -468,6 +487,7 @@ export class PbrGameEngine {
           for (const side of [-1, 1]) {
             const lx = bx + perpX * side * (r.width * 0.5 + 2.2);
             const lz = bz + perpZ * side * (r.width * 0.5 + 2.2);
+            if (!isClearCurbSpot(lx, lz, r.name)) continue;
             const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 8.2, 6), poleMat);
             pole.position.set(lx, 4.1, lz);
             const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.14), poleMat);
@@ -493,6 +513,7 @@ export class PbrGameEngine {
             const hs = Math.round(t / step) % 4 === 1 ? 1 : -1;
             const hx = bx + perpX * hs * (r.width * 0.5 + 1.45);
             const hz = bz + perpZ * hs * (r.width * 0.5 + 1.45);
+            if (!isClearCurbSpot(hx, hz, r.name)) continue;
             const hyd = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.95, 7), hydrantMat);
             hyd.position.set(hx, 0.52, hz);
             hyd.castShadow = true;
@@ -512,6 +533,7 @@ export class PbrGameEngine {
           const px = r.startX + r.dirX * t + perpX * side * (r.width * 0.5 + 3.8);
           const pz = r.startZ + r.dirZ * t + perpZ * side * (r.width * 0.5 + 3.8);
           if (Math.hypot(px, pz) > 1550) { prevTop = null; continue; }
+          if (!isClearCurbSpot(px, pz, r.name)) continue;
 
           const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 11.2, 6), woodPoleMat);
           uPole.position.set(px, 5.6, pz);
@@ -605,72 +627,13 @@ export class PbrGameEngine {
       }
     }
 
-    // Multi-part PBR storefronts (cornices, weathered awnings, rooftop HVAC units, muted signage!)
-    const corniceMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.84, metalness: 0.1 });
-    const hvacMat = new THREE.MeshStandardMaterial({ color: 0x7a7f84, roughness: 0.65, metalness: 0.5 });
-    const awningColors = [0x6e3430, 0x344d5e, 0x3e5740, 0x8a6f35, 0x5c463b];
-
+    // Multi-part detailed 3D architecture:
+    // - Downtown/Route 66 storefronts: recessed glass bays, pilasters, awnings, fire escapes, rooftop props
+    // - Residential Midwest houses: pitched gabled roofs, porches with posts, chimneys, driveways
+    // - Commercial plazas/warehouses: cantilevered canopies, loading docks, fascia signs, HVAC banks
+    const buildingBank = createBuildingMaterialBank(this.facadeMats, (label) => this.getNeonTex(label));
     for (const b of this.layout.buildings) {
-      const mat = this.facadeMats[b.facadeIdx % this.facadeMats.length];
-      const box = new THREE.Mesh(new THREE.BoxGeometry(b.width, b.height, b.depth), mat);
-      box.position.set(b.x, b.height * 0.5, b.z);
-      box.castShadow = true;
-      box.receiveShadow = true;
-      this.worldRoot.add(box);
-
-      // Rooftop parapet cornice
-      const cornice = new THREE.Mesh(new THREE.BoxGeometry(b.width + 1.1, 0.9, b.depth + 1.1), corniceMat);
-      cornice.position.set(b.x, b.height + 0.4, b.z);
-      this.worldRoot.add(cornice);
-
-      // Stepped Midwest brick parapet on select downtown storefronts!
-      if (b.steppedParapet) {
-        const faceSign = b.x < 0 ? 1 : -1;
-        const stepPar = new THREE.Mesh(
-          new THREE.BoxGeometry(1.1, 2.2, b.depth * 0.56),
-          mat,
-        );
-        stepPar.position.set(b.x + faceSign * (b.width * 0.5 - 0.3), b.height + 1.6, b.z);
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, b.depth * 0.6), corniceMat);
-        cap.position.set(b.x + faceSign * (b.width * 0.5 - 0.3), b.height + 2.8, b.z);
-        this.worldRoot.add(stepPar, cap);
-      }
-
-      // Stone water-table base trim band grounding the building visually
-      if (b.kind !== 'house') {
-        const waterTable = new THREE.Mesh(
-          new THREE.BoxGeometry(b.width + 0.6, 1.1, b.depth + 0.6),
-          new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 }),
-        );
-        waterTable.position.set(b.x, 0.55, b.z);
-        this.worldRoot.add(waterTable);
-
-        const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 2.4), hvacMat);
-        hvac.position.set(b.x + (b.id % 2 === 0 ? -3 : 3), b.height + 1.5, b.z);
-        this.worldRoot.add(hvac);
-      }
-
-      // Projecting storefront awning facing the street
-      if (b.kind === 'downtown') {
-        const faceSign = b.x < 0 ? 1 : -1;
-        const awning = new THREE.Mesh(
-          new THREE.BoxGeometry(2.6, 0.5, b.depth * 0.78),
-          new THREE.MeshStandardMaterial({ color: awningColors[b.id % awningColors.length], roughness: 0.55 }),
-        );
-        awning.position.set(b.x + faceSign * (b.width * 0.5 + 1.1), 3.8, b.z);
-        awning.castShadow = true;
-        this.worldRoot.add(awning);
-      }
-
-      // Glowing neon storefront sign!
-      if (b.neonLabel) {
-        const faceSign = b.x < 0 ? 1 : -1;
-        const signMat = new THREE.MeshBasicMaterial({ map: this.getNeonTex(b.neonLabel) });
-        const sign = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.6, 9.5), signMat);
-        sign.position.set(b.x + faceSign * (b.width * 0.5 + 0.9), Math.min(b.height - 1.4, 7.6), b.z);
-        this.worldRoot.add(sign);
-      }
-
+      this.worldRoot.add(buildDetailedBuilding(b, buildingBank));
       this.colliders.push({
         minX: b.x - b.width * 0.5,
         maxX: b.x + b.width * 0.5,
@@ -679,8 +642,12 @@ export class PbrGameEngine {
       });
     }
 
-    // Open gravel/asphalt parking lots with parked cars & alley dumpsters!
-    const lotMat = new THREE.MeshStandardMaterial({ color: 0x56585c, roughness: 0.94, metalness: 0.03 });
+    // Striped asphalt parking lots with parked cars & alley dumpsters!
+    const lotMat = new THREE.MeshStandardMaterial({
+      map: createParkingLotTexture(),
+      roughness: 0.94,
+      metalness: 0.03,
+    });
     const dumpsterMat = new THREE.MeshStandardMaterial({ color: 0x394a3c, roughness: 0.82, metalness: 0.45 });
     const lidMat = new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.88, metalness: 0.15 });
     const parkedColors = [0x6e7378, 0x3c4a5c, 0x73322e, 0xc7c3b8, 0x3f5243, 0x877b62, 0x2d3033];
@@ -857,6 +824,7 @@ export class PbrGameEngine {
     this.vy = 0;
     this.vz = 0;
     this.slowMoTimer = 0;
+    this.streetCheckTimer = 999; // update street badge immediately on next step!
     if (typeof headingDeg === 'number') this.headingRad = (headingDeg * Math.PI) / 180;
     this.updateCamInstant();
   }

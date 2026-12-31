@@ -396,7 +396,6 @@ export class PbrGameEngine {
     const woodPoleMat = new THREE.MeshStandardMaterial({ color: 0x4f3d2d, roughness: 0.94, metalness: 0.02 });
     const wireMat = new THREE.LineBasicMaterial({ color: 0x1c1d1f, transparent: true, opacity: 0.72 });
     const curbMat = new THREE.MeshStandardMaterial({ color: 0x9b9b94, roughness: 0.92, metalness: 0.02 });
-    const vergeMat = new THREE.MeshStandardMaterial({ color: 0x505a3c, roughness: 0.95 });
     const drainMat = new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.85, metalness: 0.45 });
     const hydrantMat = new THREE.MeshStandardMaterial({ color: 0x8f2d28, roughness: 0.68, metalness: 0.32 });
     const bulbMat = new THREE.MeshBasicMaterial({ color: 0xf4e3c1 });
@@ -414,34 +413,27 @@ export class PbrGameEngine {
       const perpX = -r.dirZ;
       const perpZ = r.dirX;
 
-      // Grass verge apron extending out toward buildings
-      const verge = new THREE.Mesh(new THREE.PlaneGeometry(r.width + 18, r.length + 18), vergeMat);
-      verge.rotation.x = -Math.PI / 2;
-      verge.rotation.z = rotZ;
-      verge.position.set(midX, 0.02, midZ);
-      verge.receiveShadow = true;
-      this.worldRoot.add(verge);
-
-      // Weathered concrete sidewalk apron
-      const sw = new THREE.Mesh(new THREE.PlaneGeometry(r.width + 8.8, r.length + 14), this.sidewalkMat);
+      // Weathered concrete sidewalk apron cleanly above satellite ground (y=0.015),
+      // omitting wide green verge planes so real satellite driveways/yards/parking lots shine through!
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(r.width + 6.4, r.length + 12), this.sidewalkMat);
       sw.rotation.x = -Math.PI / 2;
       sw.rotation.z = rotZ;
-      sw.position.set(midX, 0.04, midZ);
+      sw.position.set(midX, 0.032, midZ);
       sw.receiveShadow = true;
       this.worldRoot.add(sw);
 
       // Raised concrete curbs along both edges of arterials
       if (r.isArterial) {
         for (const side of [-1, 1]) {
-          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, r.length + 8), curbMat);
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, r.length + 8), curbMat);
           curb.rotation.y = rotZ;
-          curb.position.set(midX + perpX * side * (r.width * 0.5 + 0.22), 0.14, midZ + perpZ * side * (r.width * 0.5 + 0.22));
+          curb.position.set(midX + perpX * side * (r.width * 0.5 + 0.2), 0.11, midZ + perpZ * side * (r.width * 0.5 + 0.2));
           curb.receiveShadow = true;
           this.worldRoot.add(curb);
         }
       }
 
-      // Weathered cracked asphalt road surface
+      // Normal-mapped cracked asphalt road ribbon raised cleanly above satellite ground
       const roadGeo = new THREE.PlaneGeometry(r.width, r.length + r.width * 0.5);
       const uvs = roadGeo.attributes.uv;
       const rep = Math.max(1, r.length / 18);
@@ -449,7 +441,7 @@ export class PbrGameEngine {
       const road = new THREE.Mesh(roadGeo, this.roadMat);
       road.rotation.x = -Math.PI / 2;
       road.rotation.z = rotZ;
-      road.position.set(midX, 0.08 + (r.isArterial ? 0.02 : 0), midZ);
+      road.position.set(midX, 0.055 + (r.isArterial ? 0.014 : 0), midZ);
       road.receiveShadow = true;
       this.worldRoot.add(road);
 
@@ -532,8 +524,8 @@ export class PbrGameEngine {
       }
     }
 
-    // Parks + dense natural Missouri oak/maple tree lines (3 realistic muted foliage tones!)
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x4b5c3c, roughness: 0.95 });
+    // Parks: real Esri World Imagery satellite tiles show underneath (no opaque green box pad!),
+    // keeping our dense Missouri oak/maple tree lines around the park perimeters!
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4d3a2b, roughness: 0.94 });
     const foliageMats = [
       new THREE.MeshStandardMaterial({ color: 0x3f5734, roughness: 0.9, flatShading: true }),
@@ -541,11 +533,6 @@ export class PbrGameEngine {
       new THREE.MeshStandardMaterial({ color: 0x5d5a34, roughness: 0.92, flatShading: true }), // muted late-summer oak/maple tint
     ];
     for (const pk of this.layout.parks) {
-      // Lower park grass pad top cleanly to y=0.055 so crossing asphalt roads (y=0.10) are NEVER buried!
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(pk.width, 0.08, pk.depth), grassMat);
-      pad.position.set(pk.x, 0.015, pk.z);
-      pad.receiveShadow = true;
-      this.worldRoot.add(pad);
       // Skip automatic ring trees inside Route 66 Mural Park so the mural wall stays unobstructed!
       if (pk.name === 'Route 66 Mural Park') continue;
       for (let i = 0; i < 18; i++) {

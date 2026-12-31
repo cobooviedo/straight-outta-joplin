@@ -123,17 +123,18 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   // the Butterfly Memorial / Pavilion with Mercy (2026) or St. John's (2010) towering behind!
   const cunn = latLngToWorld(37.0642, -94.5252);
   if (era === '2026') {
-    // Rebuilt Butterfly Memorial Plaza
+    // Rebuilt Butterfly Memorial Plaza (seated cleanly north of 26th St on the park lawn)
+    const plazaZ = cunn.z - 26;
     const plaza = new THREE.Mesh(
-      new THREE.CylinderGeometry(20, 21, 0.36, 20),
+      new THREE.CylinderGeometry(14.5, 15.2, 0.36, 20),
       new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.72 }),
     );
-    plaza.position.set(cunn.x, 0.18, cunn.z);
+    plaza.position.set(cunn.x + 6, 0.18, plazaZ);
     const pool = new THREE.Mesh(
-      new THREE.CylinderGeometry(11, 11, 0.42, 20),
+      new THREE.CylinderGeometry(8.5, 8.5, 0.42, 20),
       new THREE.MeshPhysicalMaterial({ color: 0x3b6573, roughness: 0.14, clearcoat: 0.85, metalness: 0.35 }),
     );
-    pool.position.set(cunn.x, 0.24, cunn.z);
+    pool.position.set(cunn.x + 6, 0.24, plazaZ);
     // Brushed weathered teal-steel butterfly sculpture (no glowing neon!)
     const wingMat = new THREE.MeshStandardMaterial({
       color: 0x457c7d,
@@ -141,10 +142,10 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
       roughness: 0.34,
     });
     const wingL = new THREE.Mesh(new THREE.BoxGeometry(7.5, 12, 0.6), wingMat);
-    wingL.position.set(cunn.x - 4, 6.4, cunn.z); wingL.rotation.z = 0.36;
-    const wingR = wingL.clone(); wingR.position.x = cunn.x + 4; wingR.rotation.z = -0.36;
-    const memWall = new THREE.Mesh(new THREE.BoxGeometry(28, 3.6, 1.2), limestone);
-    memWall.position.set(cunn.x, 1.8, cunn.z - 16);
+    wingL.position.set(cunn.x + 2, 6.4, plazaZ); wingL.rotation.z = 0.36;
+    const wingR = wingL.clone(); wingR.position.x = cunn.x + 10; wingR.rotation.z = -0.36;
+    const memWall = new THREE.Mesh(new THREE.BoxGeometry(26, 3.6, 1.2), limestone);
+    memWall.position.set(cunn.x + 6, 1.8, plazaZ - 16);
     group.add(plaza, pool, wingL, wingR, memWall);
 
     // Modern MERCY HOSPITAL glass tower rising straight behind the plaza skyline!
@@ -172,17 +173,18 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
     group.add(mercy);
   } else {
     // 2010: Classic park pavilion (with grounded support columns!) + tall white St. John's Regional Medical Center tower!
+    const pavZ = cunn.z - 26;
     const pavRoof = new THREE.Mesh(new THREE.ConeGeometry(13, 5.5, 8), clayRoofMat);
-    pavRoof.position.set(cunn.x, 7.6, cunn.z);
+    pavRoof.position.set(cunn.x + 6, 7.6, pavZ);
     pavRoof.castShadow = true;
     const pavBase = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 0.45, 8), limestone);
-    pavBase.position.set(cunn.x, 0.22, cunn.z);
+    pavBase.position.set(cunn.x + 6, 0.22, pavZ);
     pavBase.receiveShadow = true;
     group.add(pavRoof, pavBase);
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 5.2, 6), limestone);
-      col.position.set(cunn.x + Math.cos(ang) * 9.4, 2.8, cunn.z + Math.sin(ang) * 9.4);
+      col.position.set(cunn.x + 6 + Math.cos(ang) * 9.4, 2.8, pavZ + Math.sin(ang) * 9.4);
       col.castShadow = true;
       group.add(col);
     }

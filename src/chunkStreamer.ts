@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { latLngToWorld } from './geo';
 import type { JoplinWorldLayout } from './joplinWorldData';
+import {
+  fetchOsmCellForWorld,
+  getCachedOsmCell,
+  type OsmBuilding,
+  type OsmCellData,
+  type OsmStreetSign,
+} from './osmChunkFetcher';
+import { createNeonSignTexture, createSidingPbrMaps, createStreetBladeTexture } from './pbrTextures';
+import { loadChunkSatelliteTexture } from './satelliteTiles';
 
 export interface ChunkCollider {
   minX: number;
@@ -13,11 +22,16 @@ interface StreamedChunk {
   cx: number;
   cz: number;
   group: THREE.Group;
+  buildingsGroup: THREE.Group;
+  satMat: THREE.MeshStandardMaterial;
+  satTex: THREE.CanvasTexture | null;
+  hasRealOsm: boolean;
   colliders: ChunkCollider[];
+  disposed: boolean;
 }
 
 const CHUNK_SIZE = 160;
-const CHUNK_RADIUS = 2; // 5x5 active grid = 800m x 800m around the player at all times!
+const CHUNK_RADIUS = 2; // 5x5 active grid = 800m x 800m around the player!
 
 function chunkHash(a: number, b: number, c: number): number {
   const s = Math.sin(a * 127.1 + b * 311.7 + c * 74.7) * 43758.5453123;
@@ -25,11 +39,27 @@ function chunkHash(a: number, b: number, c: number): number {
 }
 
 /**
- * Dynamic 5x5 Joplin world chunk streamer (`160m x 160m` chunks).
- * Streams continuous weathered roads, sidewalks, curbs, wooden utility poles,
- * Missouri oak/maple trees, 1-3 story arterial commercial buildings, and
- * pitched-roof residential houses everywhere outside hand-built downtown/landmark zones.
- * Evicts distant chunks outside the 5x5 grid so FPS stays locked at 60!
+ * Scales `THREE.ExtrudeGeometry` world-meter UVs to realistic facade/siding tile sizes
+ * so brick mortar, window bays, and clapboard siding never micro-tile every 1 meter!
+ */
+function scaleExtrudeUvs(geo: THREE.BufferGeometry, uMeters: number, vMeters: number): void {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) / uMeters, uv.getY(i) / vMeters);
+  }
+  uv.needsUpdate = true;
+}
+
+/**
+ * Step 4 Hybrid Real-Joplin Chunk Streamer (`160m x 160m`, `5x5` grid):
+ * - Drapes crisp Esri World Imagery satellite tiles (LinearMipmapLinearFilter + anisotropy)
+ *   directly onto each chunk's ground plane (`y = 0.015`) so real Joplin parking lots,
+ *   driveways, yards, baseball fields, alleys, and Shoal Creek show under 3D shadows!
+ * - Queries Overpass API (localStorage cached + rate-limit backoff) for real Joplin OSM
+ *   building footprints, `name` business signs, and intersecting named street-name poles.
+ * - Falls back seamlessly to procedural Midwest blocks while OSM loads or if throttled.
+ * - Keeps hand-built landmarks and Downtown Main St taking strict priority (never double-stacks!).
  */
 export class JoplinChunkStreamer {
   public readonly root = new THREE.Group();
@@ -41,49 +71,52 @@ export class JoplinChunkStreamer {
   private lastCz = 99999;
   private era: '2010' | '2026' = '2026';
 
-  // Shared materials (never disposed per chunk — zero GPU churn!)
+  // Shared materials (zero GPU churn on eviction)
   private readonly roadMat: THREE.MeshStandardMaterial;
   private readonly sidewalkMat: THREE.MeshStandardMaterial;
+  private readonly facadeMats: THREE.MeshStandardMaterial[];
   private readonly curbMat = new THREE.MeshStandardMaterial({ color: 0x9b9b94, roughness: 0.92, metalness: 0.02 });
-  private readonly yardMat = new THREE.MeshStandardMaterial({ color: 0x4c583b, roughness: 0.96, metalness: 0.01 });
   private readonly woodPoleMat = new THREE.MeshStandardMaterial({ color: 0x4f3d2d, roughness: 0.94, metalness: 0.02 });
+  private readonly steelPoleMat = new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.55, metalness: 0.68 });
   private readonly trunkMat = new THREE.MeshStandardMaterial({ color: 0x4d3a2b, roughness: 0.94 });
   private readonly foliageMats = [
     new THREE.MeshStandardMaterial({ color: 0x3f5734, roughness: 0.9, flatShading: true }),
     new THREE.MeshStandardMaterial({ color: 0x4c6139, roughness: 0.9, flatShading: true }),
     new THREE.MeshStandardMaterial({ color: 0x5d5a34, roughness: 0.92, flatShading: true }),
   ];
-  private readonly sidingMats = [0xb4aea2, 0x9aa39e, 0x8c877c, 0xa89480, 0x7f8a92, 0x9c7b6c].map(
-    (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.88, metalness: 0.02 }),
-  );
+  private readonly sidingMats: THREE.MeshStandardMaterial[];
   private readonly roofMats = [0x3d3a37, 0x4b423a, 0x363b40, 0x563f38].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.94, metalness: 0.02 }),
   );
   private readonly awningMats = [0x6e3430, 0x344d5e, 0x3e5740, 0x8a6f35, 0x5c463b].map(
     (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, metalness: 0.08 }),
   );
-  private readonly facadeMats: THREE.MeshStandardMaterial[];
   private readonly stoneTrimMat = new THREE.MeshStandardMaterial({ color: 0x9e978a, roughness: 0.88, metalness: 0.04 });
   private readonly corniceMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.84, metalness: 0.1 });
   private readonly hvacMat = new THREE.MeshStandardMaterial({ color: 0x767b80, roughness: 0.65, metalness: 0.48 });
-  private readonly glassMat = new THREE.MeshPhysicalMaterial({ color: 0x1f2d3a, roughness: 0.16, metalness: 0.25, clearcoat: 0.8 });
+  private readonly glassMat = new THREE.MeshPhysicalMaterial({ color: 0x1a2634, roughness: 0.08, metalness: 0.82, clearcoat: 1.0 });
   private readonly doorMat = new THREE.MeshStandardMaterial({ color: 0x3f2e24, roughness: 0.76, metalness: 0.12 });
   private readonly porchWoodMat = new THREE.MeshStandardMaterial({ color: 0x7c7264, roughness: 0.9 });
-  private readonly drivewayMat = new THREE.MeshStandardMaterial({ color: 0x737470, roughness: 0.94 });
   private readonly chimneyMat = new THREE.MeshStandardMaterial({ color: 0x6e3d33, roughness: 0.9 });
+  private readonly fallbackSatMat = new THREE.MeshStandardMaterial({ color: 0x4b5344, roughness: 0.96, metalness: 0.01 });
 
-  // Shared unit/common geometries for fast zero-allocation chunk swaps
-  private readonly poleGeo = new THREE.CylinderGeometry(0.16, 0.22, 10.6, 5);
-  private readonly crossGeo = new THREE.BoxGeometry(0.18, 0.18, 2.6);
+  private readonly signMatCache = new Map<string, THREE.MeshBasicMaterial>();
+  private readonly bladeMatCache = new Map<string, THREE.MeshBasicMaterial>();
+
+  // Shared geometries
+  private readonly satPlaneGeo = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE);
+  private readonly poleGeo = new THREE.CylinderGeometry(0.14, 0.2, 10.2, 5);
+  private readonly crossGeo = new THREE.BoxGeometry(0.16, 0.16, 2.4);
+  private readonly streetPoleGeo = new THREE.CylinderGeometry(0.08, 0.11, 3.8, 6);
+  private readonly bladeGeo = new THREE.BoxGeometry(2.6, 0.48, 0.08);
   private readonly trunkGeo = new THREE.CylinderGeometry(0.32, 0.46, 4.0, 5);
   private readonly crownGeo = new THREE.DodecahedronGeometry(3.4, 0);
-  private readonly roadStripNSGeo = new THREE.PlaneGeometry(9.4, CHUNK_SIZE);
-  private readonly roadStripEWGeo = new THREE.PlaneGeometry(CHUNK_SIZE, 9.4);
-  private readonly swStripNSGeo = new THREE.PlaneGeometry(14.8, CHUNK_SIZE);
-  private readonly swStripEWGeo = new THREE.PlaneGeometry(CHUNK_SIZE, 14.8);
-  private readonly curbStripNSGeo = new THREE.BoxGeometry(0.36, 0.18, CHUNK_SIZE);
-  private readonly curbStripEWGeo = new THREE.BoxGeometry(CHUNK_SIZE, 0.18, 0.36);
-
+  private readonly roadStripNSGeo = new THREE.PlaneGeometry(9.2, CHUNK_SIZE);
+  private readonly roadStripEWGeo = new THREE.PlaneGeometry(CHUNK_SIZE, 9.2);
+  private readonly swStripNSGeo = new THREE.PlaneGeometry(13.6, CHUNK_SIZE);
+  private readonly swStripEWGeo = new THREE.PlaneGeometry(CHUNK_SIZE, 13.6);
+  private readonly curbStripNSGeo = new THREE.BoxGeometry(0.34, 0.14, CHUNK_SIZE);
+  private readonly curbStripEWGeo = new THREE.BoxGeometry(CHUNK_SIZE, 0.14, 0.34);
   private readonly unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   private readonly gableRoofGeo: THREE.BufferGeometry;
 
@@ -96,7 +129,26 @@ export class JoplinChunkStreamer {
     this.sidewalkMat = sidewalkMat;
     this.facadeMats = facadeMats;
 
-    // Unit pitched gable roof prism (width=1, height=1, depth=1) centered in X/Z, base at y=0
+    const sidingPalette: Array<[string, string]> = [
+      ['#b4aea2', '#dfd8c8'],
+      ['#98a29c', '#d8dbd2'],
+      ['#8c8478', '#cfc7b8'],
+      ['#a6907c', '#e0d6c6'],
+      ['#7e8991', '#d2d6d8'],
+      ['#967262', '#ddd4c8'],
+    ];
+    this.sidingMats = sidingPalette.map(([base, trim], idx) => {
+      const m = createSidingPbrMaps(base, trim, idx);
+      return new THREE.MeshStandardMaterial({
+        map: m.map,
+        normalMap: m.normalMap,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        roughnessMap: m.roughnessMap,
+        roughness: 1.0,
+        metalness: 0.04,
+      });
+    });
+
     const shape = new THREE.Shape();
     shape.moveTo(-0.56, 0);
     shape.lineTo(0, 1);
@@ -105,6 +157,27 @@ export class JoplinChunkStreamer {
     const g = new THREE.ExtrudeGeometry(shape, { depth: 1.08, bevelEnabled: false });
     g.translate(0, 0, -0.54);
     this.gableRoofGeo = g;
+  }
+
+  private getBusinessSignMat(name: string): THREE.MeshBasicMaterial {
+    const key = name.trim().toUpperCase().slice(0, 22);
+    const cached = this.signMatCache.get(key);
+    if (cached) return cached;
+    const palette = ['#9c3c36', '#3b6d75', '#a88438', '#8c5236', '#4a6b85'];
+    const mat = new THREE.MeshBasicMaterial({
+      map: createNeonSignTexture(key, palette[key.length % palette.length]),
+    });
+    this.signMatCache.set(key, mat);
+    return mat;
+  }
+
+  private getBladeMat(streetName: string): THREE.MeshBasicMaterial {
+    const key = streetName.trim().toUpperCase();
+    const cached = this.bladeMatCache.get(key);
+    if (cached) return cached;
+    const mat = new THREE.MeshBasicMaterial({ map: createStreetBladeTexture(streetName) });
+    this.bladeMatCache.set(key, mat);
+    return mat;
   }
 
   public configure(
@@ -141,6 +214,9 @@ export class JoplinChunkStreamer {
 
   public clearAll(): void {
     for (const chunk of this.chunks.values()) {
+      chunk.disposed = true;
+      chunk.satMat.dispose();
+      if (chunk.satTex) chunk.satTex.dispose();
       this.root.remove(chunk.group);
     }
     this.chunks.clear();
@@ -167,27 +243,23 @@ export class JoplinChunkStreamer {
       }
     }
 
-    // Recycle chunks outside the 5x5 grid
     for (const [key, chunk] of this.chunks.entries()) {
       if (!needed.has(key)) {
+        chunk.disposed = true;
+        chunk.satMat.dispose();
+        if (chunk.satTex) chunk.satTex.dispose();
         this.root.remove(chunk.group);
         this.chunks.delete(key);
       }
     }
   }
 
-  public checkCollisions(
-    x: number,
-    z: number,
-    radius: number,
-    cb: (c: ChunkCollider) => void,
-  ): void {
+  public checkCollisions(x: number, z: number, radius: number, cb: (c: ChunkCollider) => void): void {
     for (const chunk of this.chunks.values()) {
-      // Fast chunk bounds reject
-      const minCX = chunk.cx * CHUNK_SIZE - 12;
-      const maxCX = (chunk.cx + 1) * CHUNK_SIZE + 12;
-      const minCZ = chunk.cz * CHUNK_SIZE - 12;
-      const maxCZ = (chunk.cz + 1) * CHUNK_SIZE + 12;
+      const minCX = chunk.cx * CHUNK_SIZE - 24;
+      const maxCX = (chunk.cx + 1) * CHUNK_SIZE + 24;
+      const minCZ = chunk.cz * CHUNK_SIZE - 24;
+      const maxCZ = (chunk.cz + 1) * CHUNK_SIZE + 24;
       if (x + radius < minCX || x - radius > maxCX || z + radius < minCZ || z - radius > maxCZ) continue;
       for (const c of chunk.colliders) {
         if (x + radius > c.minX && x - radius < c.maxX && z + radius > c.minZ && z - radius < c.maxZ) {
@@ -214,30 +286,36 @@ export class JoplinChunkStreamer {
     return false;
   }
 
-  private isNearRoad(x: number, z: number, margin: number): { hit: boolean; isArterial: boolean; dist: number } {
-    if (!this.layout) return { hit: false, isArterial: false, dist: 9999 };
+  private isNearRoad(x: number, z: number, margin: number): { hit: boolean; isArterial: boolean; dist: number; roadX: number; roadZ: number } {
+    if (!this.layout) return { hit: false, isArterial: false, dist: 9999, roadX: x, roadZ: z };
     let bestD = 9999;
     let bestArterial = false;
+    let bestPx = x;
+    let bestPz = z;
     for (const r of this.layout.roads) {
       const rx = r.endX - r.startX;
       const rz = r.endZ - r.startZ;
       const lenSq = rx * rx + rz * rz;
       const t = Math.max(0, Math.min(1, ((x - r.startX) * rx + (z - r.startZ) * rz) / lenSq));
-      const d = Math.hypot(x - (r.startX + t * rx), z - (r.startZ + t * rz));
+      const px = r.startX + t * rx;
+      const pz = r.startZ + t * rz;
+      const d = Math.hypot(x - px, z - pz);
       if (d < bestD) {
         bestD = d;
         bestArterial = r.isArterial;
+        bestPx = px;
+        bestPz = pz;
       }
       if (d < r.width * 0.5 + margin) {
-        return { hit: true, isArterial: r.isArterial, dist: d };
+        return { hit: true, isArterial: r.isArterial, dist: d, roadX: px, roadZ: pz };
       }
     }
-    return { hit: false, isArterial: bestArterial, dist: bestD };
+    return { hit: false, isArterial: bestArterial, dist: bestD, roadX: bestPx, roadZ: bestPz };
   }
 
   private overlapsStaticBuilding(x: number, z: number, hw: number, hd: number): boolean {
     for (const c of this.staticColliders) {
-      if (x + hw + 2.5 > c.minX && x - hw - 2.5 < c.maxX && z + hd + 2.5 > c.minZ && z - hd - 2.5 < c.maxZ) {
+      if (x + hw + 2.0 > c.minX && x - hw - 2.0 < c.maxX && z + hd + 2.0 > c.minZ && z - hd - 2.0 < c.maxZ) {
         return true;
       }
     }
@@ -246,39 +324,259 @@ export class JoplinChunkStreamer {
 
   private buildChunk(cx: number, cz: number): StreamedChunk {
     const group = new THREE.Group();
-    const colliders: ChunkCollider[] = [];
+    const buildingsGroup = new THREE.Group();
+    group.add(buildingsGroup);
+
     const baseX = cx * CHUNK_SIZE;
     const baseZ = cz * CHUNK_SIZE;
     const midX = baseX + CHUNK_SIZE * 0.5;
     const midZ = baseZ + CHUNK_SIZE * 0.5;
 
-    // 1. Continuous paved local neighborhood roads along chunk west/north borders (with sidewalks & curbs!)
+    // 1. Real Esri World Imagery satellite ground plane draped at y=0.018 (high-res linear mipmap!)
+    // Use a fresh textured MeshStandardMaterial swap on load so Three.js always binds the map shader cleanly!
+    const satMat = this.fallbackSatMat.clone();
+    const satPlane = new THREE.Mesh(this.satPlaneGeo, satMat);
+    satPlane.rotation.x = -Math.PI / 2;
+    satPlane.position.set(midX, 0.018, midZ);
+    satPlane.receiveShadow = true;
+    group.add(satPlane);
+
+    const chunk: StreamedChunk = {
+      cx,
+      cz,
+      group,
+      buildingsGroup,
+      satMat,
+      satTex: null,
+      hasRealOsm: false,
+      colliders: [],
+      disposed: false,
+    };
+
+    void loadChunkSatelliteTexture(baseX, baseZ, CHUNK_SIZE).then((tex) => {
+      if (!tex || chunk.disposed) {
+        tex?.dispose();
+        return;
+      }
+      chunk.satTex = tex;
+      const texturedMat = new THREE.MeshStandardMaterial({
+        map: tex,
+        color: this.era === '2010' ? 0xe0d3bd : 0xffffff,
+        roughness: 0.94,
+        metalness: 0.01,
+      });
+      chunk.satMat.dispose();
+      chunk.satMat = texturedMat;
+      satPlane.material = texturedMat;
+    });
+
+    // 2. Populate local chunk immediately (cached OSM if ready, else procedural fallback — zero void!)
+    const cachedOsm = getCachedOsmCell(midX, midZ);
+    if (cachedOsm && cachedOsm.buildings.length > 0) {
+      this.populateFromOsm(chunk, cachedOsm, baseX, baseZ);
+    } else {
+      this.populateProceduralFallback(chunk, cx, cz, baseX, baseZ, midX, midZ);
+      void fetchOsmCellForWorld(midX, midZ).then((osm) => {
+        if (!osm || chunk.disposed || chunk.hasRealOsm || osm.buildings.length === 0) return;
+        this.populateFromOsm(chunk, osm, baseX, baseZ);
+      });
+    }
+
+    return chunk;
+  }
+
+  private populateFromOsm(
+    chunk: StreamedChunk,
+    osm: OsmCellData,
+    baseX: number,
+    baseZ: number,
+  ): void {
+    chunk.buildingsGroup.clear();
+    chunk.colliders = [];
+    chunk.hasRealOsm = true;
+
+    const minX = baseX;
+    const maxX = baseX + CHUNK_SIZE;
+    const minZ = baseZ;
+    const maxZ = baseZ + CHUNK_SIZE;
+
+    // Extrude real OSM building footprints strictly within this chunk (skipping hero/Downtown overlaps!)
+    for (const b of osm.buildings) {
+      if (b.cx < minX || b.cx >= maxX || b.cz < minZ || b.cz >= maxZ) continue;
+      if (this.isInsidePark(b.cx, b.cz, 6) || this.isInsideReserved(b.cx, b.cz, 8)) continue;
+      if (this.overlapsStaticBuilding(b.cx, b.cz, b.width * 0.42, b.depth * 0.42)) continue;
+      // Never spawn a building directly across an arterial road centerline
+      if (this.isNearRoad(b.cx, b.cz, 5.5).hit) continue;
+
+      chunk.colliders.push({
+        minX: b.cx - b.width * 0.44,
+        maxX: b.cx + b.width * 0.44,
+        minZ: b.cz - b.depth * 0.44,
+        maxZ: b.cz + b.depth * 0.44,
+      });
+
+      if (b.kind === 'house') {
+        this.addOsmHouse(chunk.buildingsGroup, b);
+      } else {
+        this.addOsmCommercial(chunk.buildingsGroup, b);
+      }
+    }
+
+    // Add real OSM green/white street-name poles at intersections (skipping hero gantries)
+    for (const ss of osm.streetSigns) {
+      if (ss.x < minX || ss.x >= maxX || ss.z < minZ || ss.z >= maxZ) continue;
+      if (this.layout?.overheadSigns.some((os) => Math.hypot(os.x - ss.x, os.z - ss.z) < 28)) continue;
+      this.addStreetNamePole(chunk.buildingsGroup, ss);
+    }
+  }
+
+  private addOsmCommercial(group: THREE.Group, b: OsmBuilding): void {
+    const shape = new THREE.Shape();
+    b.points.forEach((p, idx) => {
+      // Shape XY maps to world XZ after rotateX(Math.PI/2) with y -> z
+      if (idx === 0) shape.moveTo(p.x - b.cx, p.z - b.cz);
+      else shape.lineTo(p.x - b.cx, p.z - b.cz);
+    });
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false });
+    scaleExtrudeUvs(geo, 14, 14);
+    geo.rotateX(Math.PI / 2);
+    geo.translate(b.cx, b.height, b.cz);
+
+    const facadeMat = this.facadeMats[Math.abs(b.id) % this.facadeMats.length];
+    const mesh = new THREE.Mesh(geo, facadeMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+
+    // Exact polygon roof parapet cap matching the real OSM footprint!
+    const capGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.45, bevelEnabled: false });
+    capGeo.rotateX(Math.PI / 2);
+    capGeo.translate(b.cx, b.height + 0.42, b.cz);
+    const cap = new THREE.Mesh(capGeo, this.corniceMat);
+    group.add(cap);
+
+    // Street-facing awning + real Joplin business/church/school storefront sign!
+    const roadInfo = this.isNearRoad(b.cx, b.cz, 0);
+    const dx = roadInfo.roadX - b.cx;
+    const dz = roadInfo.roadZ - b.cz;
+    const ang = Math.atan2(dx, dz);
+    const faceDist = Math.min(b.width, b.depth) * 0.5 + 0.15;
+
+    const awning = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.min(12, Math.max(5.5, b.width * 0.52)), 0.3, 1.9),
+      this.awningMats[Math.abs(b.id) % this.awningMats.length],
+    );
+    awning.position.set(b.cx + Math.sin(ang) * (faceDist + 0.65), Math.min(b.height - 1.4, 3.6), b.cz + Math.cos(ang) * (faceDist + 0.65));
+    awning.rotation.set(0.2, ang, 0, 'YXZ');
+    group.add(awning);
+
+    if (b.name) {
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(Math.min(11, Math.max(5.5, b.width * 0.55)), 1.9, 0.3),
+        this.getBusinessSignMat(b.name),
+      );
+      sign.position.set(b.cx + Math.sin(ang) * (faceDist + 0.25), Math.min(b.height - 0.9, 5.15), b.cz + Math.cos(ang) * (faceDist + 0.25));
+      sign.rotation.y = ang;
+      group.add(sign);
+    }
+  }
+
+  private addOsmHouse(group: THREE.Group, b: OsmBuilding): void {
+    const idx = Math.abs(b.id);
+    const wallMat = this.sidingMats[idx % this.sidingMats.length];
+    const roofMat = this.roofMats[idx % this.roofMats.length];
+    const wallH = Math.min(5.2, Math.max(3.6, b.height));
+    const roofH = 2.6 + (idx % 3) * 0.35;
+
+    // Extrude real footprint for siding wall body with realistic UV scale
+    const shape = new THREE.Shape();
+    b.points.forEach((p, i) => {
+      if (i === 0) shape.moveTo(p.x - b.cx, p.z - b.cz);
+      else shape.lineTo(p.x - b.cx, p.z - b.cz);
+    });
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: wallH, bevelEnabled: false });
+    scaleExtrudeUvs(geo, 10, 5.5);
+    geo.rotateX(Math.PI / 2);
+    geo.translate(b.cx, wallH, b.cz);
+    const body = new THREE.Mesh(geo, wallMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    group.add(body);
+
+    // Pitched gabled roof sized cleanly over the house's dominant axis
+    const roof = new THREE.Mesh(this.gableRoofGeo, roofMat);
+    const wideX = b.width >= b.depth;
+    if (wideX) {
+      roof.scale.set(b.depth * 1.02, roofH, b.width * 0.98);
+      roof.rotation.y = Math.PI / 2;
+    } else {
+      roof.scale.set(b.width * 1.02, roofH, b.depth * 0.98);
+    }
+    roof.position.set(b.cx, wallH - 0.12, b.cz);
+    roof.castShadow = true;
+    group.add(roof);
+
+    if (b.name) {
+      const sign = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 1.3, 0.25),
+        this.getBusinessSignMat(b.name),
+      );
+      sign.position.set(b.cx, 3.2, b.cz + b.depth * 0.54);
+      group.add(sign);
+    }
+  }
+
+  private addStreetNamePole(group: THREE.Group, ss: OsmStreetSign): void {
+    const pole = new THREE.Mesh(this.streetPoleGeo, this.steelPoleMat);
+    pole.position.set(ss.x + 6.5, 1.9, ss.z + 6.5);
+    const bladeA = new THREE.Mesh(this.bladeGeo, this.getBladeMat(ss.streetA));
+    bladeA.position.set(ss.x + 6.5, 3.55, ss.z + 6.5);
+    const bladeB = new THREE.Mesh(this.bladeGeo, this.getBladeMat(ss.streetB));
+    bladeB.position.set(ss.x + 6.5, 3.1, ss.z + 6.5);
+    bladeB.rotation.y = Math.PI / 2;
+    group.add(pole, bladeA, bladeB);
+  }
+
+  private populateProceduralFallback(
+    chunk: StreamedChunk,
+    cx: number,
+    cz: number,
+    baseX: number,
+    baseZ: number,
+    midX: number,
+    midZ: number,
+  ): void {
+    const group = chunk.buildingsGroup;
+
+    // Continuous local neighborhood roads ONLY where not overlapping parks/landmarks/arterials
     const showNS = !this.isInsidePark(baseX, midZ, 2) && !this.isInsideReserved(baseX, midZ, -10) && !this.isNearRoad(baseX, midZ, 12).hit;
     const showEW = !this.isInsidePark(midX, baseZ, 2) && !this.isInsideReserved(midX, baseZ, -10) && !this.isNearRoad(midX, baseZ, 12).hit;
 
     if (showNS) {
       const sw = new THREE.Mesh(this.swStripNSGeo, this.sidewalkMat);
       sw.rotation.x = -Math.PI / 2;
-      sw.position.set(baseX, 0.032, midZ);
-      sw.receiveShadow = true;
+      sw.position.set(baseX, 0.026, midZ);
       const rd = new THREE.Mesh(this.roadStripNSGeo, this.roadMat);
       rd.rotation.x = -Math.PI / 2;
-      rd.position.set(baseX, 0.068, midZ);
+      rd.position.set(baseX, 0.044, midZ);
       rd.receiveShadow = true;
       const cL = new THREE.Mesh(this.curbStripNSGeo, this.curbMat);
-      cL.position.set(baseX - 4.85, 0.09, midZ);
+      cL.position.set(baseX - 4.7, 0.07, midZ);
       const cR = cL.clone();
-      cR.position.x = baseX + 4.85;
+      cR.position.x = baseX + 4.7;
       group.add(sw, rd, cL, cR);
 
-      // Wooden utility poles cleanly on west curb verge
       for (const pzOff of [42, 118]) {
         const pz = baseZ + pzOff;
         if (this.isNearRoad(baseX - 6.6, pz, 4).hit || this.isInsidePark(baseX - 6.6, pz, 4)) continue;
         const pole = new THREE.Mesh(this.poleGeo, this.woodPoleMat);
-        pole.position.set(baseX - 6.6, 5.3, pz);
+        pole.position.set(baseX - 6.6, 5.1, pz);
         const cross = new THREE.Mesh(this.crossGeo, this.woodPoleMat);
-        cross.position.set(baseX - 6.6, 9.7, pz);
+        cross.position.set(baseX - 6.6, 9.4, pz);
         cross.rotation.y = Math.PI / 2;
         group.add(pole, cross);
       }
@@ -287,21 +585,18 @@ export class JoplinChunkStreamer {
     if (showEW) {
       const sw = new THREE.Mesh(this.swStripEWGeo, this.sidewalkMat);
       sw.rotation.x = -Math.PI / 2;
-      sw.position.set(midX, 0.03, baseZ);
-      sw.receiveShadow = true;
+      sw.position.set(midX, 0.025, baseZ);
       const rd = new THREE.Mesh(this.roadStripEWGeo, this.roadMat);
       rd.rotation.x = -Math.PI / 2;
-      rd.position.set(midX, 0.066, baseZ);
+      rd.position.set(midX, 0.042, baseZ);
       rd.receiveShadow = true;
       const cN = new THREE.Mesh(this.curbStripEWGeo, this.curbMat);
-      cN.position.set(midX, 0.09, baseZ - 4.85);
+      cN.position.set(midX, 0.07, baseZ - 4.7);
       const cS = cN.clone();
-      cS.position.z = baseZ + 4.85;
+      cS.position.z = baseZ + 4.7;
       group.add(sw, rd, cN, cS);
     }
 
-    // 2. Populate a 4x4 grid of building lots across the chunk interior (`160m x 160m`)
-    // so NO direction inside Joplin ever hits an empty green void!
     const slotOffsets = [28, 62, 98, 132];
     const placedLocal: ChunkCollider[] = [];
 
@@ -311,20 +606,16 @@ export class JoplinChunkStreamer {
         const lz = baseZ + slotOffsets[zi];
         const seed = chunkHash(cx * 4 + xi, cz * 4 + zi, this.era === '2010' ? 1 : 2);
 
-        // Small chance of a treed open yard/pocket lot for natural Midwest variety
         if (seed < 0.09) {
           if (!this.isNearRoad(lx, lz, 8).hit && !this.isInsideReserved(lx, lz, 4)) {
             this.addTree(group, lx, lz, seed * 10);
           }
           continue;
         }
-
         if (this.isInsidePark(lx, lz, 14) || this.isInsideReserved(lx, lz, 14)) continue;
-
         const roadCheck = this.isNearRoad(lx, lz, 12.5);
         if (roadCheck.hit) continue;
 
-        // Commercial 1-3 story buildings near arterials; pitched-roof Midwest houses on side streets!
         const isCommercial = roadCheck.isArterial && roadCheck.dist < 56;
         const bw = isCommercial ? 18 + seed * 7 : 11 + seed * 3.5;
         const bd = isCommercial ? 16 + chunkHash(xi, zi, cx) * 7 : 10.5 + chunkHash(cz, xi, zi) * 3;
@@ -333,28 +624,21 @@ export class JoplinChunkStreamer {
 
         if (this.isNearRoad(lx, lz, Math.max(hw, hd) + 3.5).hit) continue;
         if (this.overlapsStaticBuilding(lx, lz, hw, hd)) continue;
-
-        let overlapsLocal = false;
-        for (const p of placedLocal) {
-          if (lx + hw + 2 > p.minX && lx - hw - 2 < p.maxX && lz + hd + 2 > p.minZ && lz - hd - 2 < p.maxZ) {
-            overlapsLocal = true;
-            break;
-          }
+        if (placedLocal.some((p) => lx + hw + 2 > p.minX && lx - hw - 2 < p.maxX && lz + hd + 2 > p.minZ && lz - hd - 2 < p.maxZ)) {
+          continue;
         }
-        if (overlapsLocal) continue;
 
         const col = { minX: lx - hw, maxX: lx + hw, minZ: lz - hd, maxZ: lz + hd };
         placedLocal.push(col);
-        colliders.push(col);
+        chunk.colliders.push(col);
 
         const idx = Math.floor(seed * 997);
         if (isCommercial) {
-          const stories = 1 + (idx % 3);
-          const h = stories * 4.0 + 2.2;
+          const h = (1 + (idx % 3)) * 4.0 + 2.2;
           this.addCommercialBuilding(group, lx, lz, bw, bd, h, idx, zi <= 1 ? 'n' : 's');
         } else {
+          // Real satellite yards & driveways show cleanly right underneath each fallback house!
           this.addResidentialHouse(group, lx, lz, bw, bd, idx, xi === 0 ? 'w' : xi === 3 ? 'e' : zi <= 1 ? 'n' : 's');
-          // Yard tree alongside house
           if (seed > 0.36) {
             const tx = lx + (xi % 2 === 0 ? hw + 3.8 : -(hw + 3.8));
             const tz = lz + (zi % 2 === 0 ? -3.0 : 3.0);
@@ -365,8 +649,6 @@ export class JoplinChunkStreamer {
         }
       }
     }
-
-    return { cx, cz, group, colliders };
   }
 
   private addTree(group: THREE.Group, x: number, z: number, seedIdx: number): void {
@@ -447,12 +729,6 @@ export class JoplinChunkStreamer {
     const roofH = 2.9 + (idx % 3) * 0.35;
     const roofMat = this.roofMats[idx % this.roofMats.length];
 
-    // Grass yard pad slightly raised over ground plane
-    const yard = new THREE.Mesh(this.unitBoxGeo, this.yardMat);
-    yard.scale.set(fw + 9.5, 0.04, fd + 9.5);
-    yard.position.y = 0.02;
-    yard.receiveShadow = true;
-
     const body = new THREE.Mesh(this.unitBoxGeo, this.sidingMats[idx % this.sidingMats.length]);
     body.scale.set(fw, wallH, fd);
     body.position.y = wallH * 0.5;
@@ -480,11 +756,7 @@ export class JoplinChunkStreamer {
     door.scale.set(1.15, 2.2, 0.16);
     door.position.set(0, 1.35, fd * 0.5 + 0.06);
 
-    const drv = new THREE.Mesh(this.unitBoxGeo, this.drivewayMat);
-    drv.scale.set(3.2, 0.05, 8.2);
-    drv.position.set((idx % 2 === 0 ? 1 : -1) * fw * 0.24, 0.035, fd * 0.5 + 4.1);
-
-    g.add(yard, body, roof, chimney, porchDeck, porchRoof, door, drv);
+    g.add(body, roof, chimney, porchDeck, porchRoof, door);
     group.add(g);
   }
 }

@@ -812,3 +812,103 @@ export function createWaterfallTexture(): THREE.CanvasTexture {
   }
   return finalizeSmooth(c, 4, 1, true);
 }
+
+/**
+ * Horizontal vinyl/clapboard residential siding with realistic windows & subtle weathering
+ * plus Sobel normal map so extruded OSM houses NEVER look like flat grey boxes!
+ */
+export function createSidingPbrMaps(baseHex: string, trimHex: string, seed = 1): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const size = 256;
+  const [ac, actx] = makeCanvas(size, size);
+  const [bc, bctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+
+  actx.fillStyle = baseHex;
+  actx.fillRect(0, 0, size, size);
+  bctx.fillStyle = 'rgb(140,140,140)';
+  bctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = 'rgb(218,218,218)';
+  rctx.fillRect(0, 0, size, size);
+
+  // Horizontal clapboard courses
+  for (let y = 0; y < size; y += 12) {
+    actx.fillStyle = 'rgba(0,0,0,0.14)';
+    actx.fillRect(0, y, size, 2);
+    actx.fillStyle = 'rgba(255,255,255,0.08)';
+    actx.fillRect(0, y + 2, size, 2);
+    bctx.fillStyle = 'rgb(88,88,88)';
+    bctx.fillRect(0, y, size, 2);
+    bctx.fillStyle = 'rgb(185,185,185)';
+    bctx.fillRect(0, y + 2, size, 4);
+  }
+
+  // Ground-level moisture/dirt splash
+  const grime = actx.createLinearGradient(0, size * 0.78, 0, size);
+  grime.addColorStop(0, 'rgba(30,26,20,0)');
+  grime.addColorStop(1, 'rgba(30,26,20,0.34)');
+  actx.fillStyle = grime;
+  actx.fillRect(0, size * 0.78, size, size * 0.22);
+
+  // Real framed house windows across wall texture
+  const winSlots = [36, 114, 192];
+  for (let i = 0; i < winSlots.length; i++) {
+    const wx = winSlots[i];
+    const wy = 92;
+    const ww = 34;
+    const wh = 48;
+    // Skip middle slot for slight variation / door
+    if (i === 1 && seed % 2 === 0) {
+      actx.fillStyle = trimHex;
+      actx.fillRect(wx - 4, 134, 42, 122);
+      actx.fillStyle = '#402c22';
+      actx.fillRect(wx, 140, 34, 116);
+      continue;
+    }
+    actx.fillStyle = trimHex;
+    actx.fillRect(wx - 4, wy - 5, ww + 8, wh + 10);
+    const wg = actx.createLinearGradient(0, wy, 0, wy + wh);
+    wg.addColorStop(0, '#445d75');
+    wg.addColorStop(1, '#1a2430');
+    actx.fillStyle = wg;
+    actx.fillRect(wx, wy, ww, wh);
+    actx.fillStyle = trimHex;
+    actx.fillRect(wx, wy + wh * 0.5 - 1.5, ww, 3);
+    actx.fillRect(wx + ww * 0.5 - 1.5, wy, 3, wh);
+    rctx.fillStyle = 'rgb(28,28,28)';
+    rctx.fillRect(wx, wy, ww, wh);
+    bctx.fillStyle = 'rgb(42,42,42)';
+    bctx.fillRect(wx, wy, ww, wh);
+  }
+
+  return {
+    map: finalizeSmooth(ac, 1, 1, true),
+    normalMap: finalizeSmooth(heightToNormalCanvas(bc, 2.5), 1, 1, false),
+    roughnessMap: finalizeSmooth(rc, 1, 1, false),
+  };
+}
+
+/**
+ * Green/white MUTCD street-name blade texture for real intersecting OSM roads.
+ */
+export function createStreetBladeTexture(streetName: string): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 56);
+  ctx.fillStyle = '#15603c';
+  ctx.fillRect(0, 0, 256, 56);
+  ctx.strokeStyle = '#eceee8';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 250, 50);
+  ctx.fillStyle = '#f4f6f2';
+  const label = streetName.toUpperCase().slice(0, 20);
+  ctx.font = label.length > 14 ? '800 20px "Arial Black", sans-serif' : '800 24px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, 128, 29);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}

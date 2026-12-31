@@ -3,11 +3,28 @@ import { SoundEngine } from './audio';
 import { LANDMARKS, SPAWN_LOCATION, TRAVERSAL_MODES, TRAVERSAL_MODE_ORDER } from './constants';
 import { haversineMeters, metersToMiles } from './geo';
 import { HudBurstCanvas } from './hudBurstCanvas';
+import { loadGoogleMapsApi, MissingMapsKeyError } from './mapsLoader';
 import { JoplinMinimap } from './minimap';
-import { PbrGameEngine } from './pbrGameEngine';
 import { loadProgress, resetProgress, saveProgress } from './storage';
+import { StreetViewHyperlapseEngine } from './streetViewEngine';
 import type { CameraMode, EraMode, PlayerProgress, TraversalModeId } from './types';
+import { VehicleOverlay3D } from './vehicleOverlay3d';
 import { getModeIconSvg, getUiIconSvg } from './vehicleOverlays';
+
+function renderConfigError(app: HTMLElement, message: string): void {
+  app.innerHTML = `
+    <div class="config-error-screen">
+      <div class="config-error-card">
+        <div class="arcade-title-plate"><span class="arcade-title-text">Straight Outta Joplin</span></div>
+        <h1>Google Maps Key Required</h1>
+        <p>${message}</p>
+        <p class="config-error-hint">
+          Set <code>VITE_GOOGLE_MAPS_API_KEY</code> in <code>.env.local</code> for local builds or as a GitHub Actions secret for GitHub Pages.
+        </p>
+      </div>
+    </div>
+  `;
+}
 
 function buildGameShell(app: HTMLElement): void {
   const landmarkButtonsHtml = LANDMARKS.map(
@@ -41,7 +58,15 @@ function buildGameShell(app: HTMLElement): void {
 
   app.innerHTML = `
     <div class="game-shell" id="game-shell">
-      <div id="pbr-root"></div>
+      <!-- Dual-buffer Street View hyperlapse layers (zero inverted/cartoon filters!) -->
+      <div class="sv-viewport" id="sv-viewport">
+        <div class="sv-layer sv-active" id="sv-layer-a"></div>
+        <div class="sv-layer sv-standby" id="sv-layer-b"></div>
+      </div>
+
+      <!-- Transparent 60 FPS Three.js 3D Vehicle + Particles overlay -->
+      <div id="vehicle-3d-root"></div>
+
       <div class="warp-flash" id="warp-flash"></div>
       <canvas id="burst-canvas"></canvas>
       <div class="toast-container" id="toast-container"></div>
@@ -54,7 +79,9 @@ function buildGameShell(app: HTMLElement): void {
 
         <div class="arcade-meta-strip">
           <span class="arcade-chip street" id="street-label">Main St</span>
-          <span class="arcade-chip era-chip" id="era-chip">2026 DAYLIGHT</span>
+          <span class="arcade-chip era-chip" id="era-chip">2026 LIVE</span>
+          <span class="arcade-chip date-chip" id="date-chip" title="Google Street View capture date">----</span>
+          <span class="arcade-chip fallback-chip" id="fallback-chip" title="This side street only has post-2011 imagery">POST-2011</span>
         </div>
 
         <div class="arcade-meta-strip">
@@ -69,13 +96,13 @@ function buildGameShell(app: HTMLElement): void {
         </div>
 
         <div class="hud-controls-row">
-          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 Pre-Tornado vs 2026 Daylight (T)">
+          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 Pre-Tornado vs 2026 Modern Street View (T)">
             ${getUiIconSvg('clock')}
             <span id="era-toggle-text">2026</span>
             <span class="kbd">T</span>
           </button>
 
-          <button type="button" class="arcade-btn" id="cam-toggle-btn" title="Toggle Low Chase Cam / Hood Cam (C)">
+          <button type="button" class="arcade-btn" id="cam-toggle-btn" title="Toggle 3D Chase Cam / Hood View (C)">
             ${getUiIconSvg('cam')}
             <span id="cam-toggle-text">Chase</span>
             <span class="kbd">C</span>
@@ -158,19 +185,36 @@ function buildGameShell(app: HTMLElement): void {
   `;
 }
 
-function initApp(): void {
+async function initApp(): Promise<void> {
   const app = document.getElementById('app');
   if (!app) return;
 
+  let maps: typeof google.maps;
+  try {
+    maps = await loadGoogleMapsApi();
+  } catch (err) {
+    if (err instanceof MissingMapsKeyError) {
+      renderConfigError(app, 'This build is missing the Google Maps JavaScript API key.');
+    } else {
+      renderConfigError(app, err instanceof Error ? err.message : 'Unable to load Google Maps JavaScript API.');
+    }
+    return;
+  }
+
   buildGameShell(app);
 
-  const pbrRoot = document.getElementById('pbr-root') as HTMLElement;
+  const svViewport = document.getElementById('sv-viewport') as HTMLElement;
+  const svLayerA = document.getElementById('sv-layer-a') as HTMLElement;
+  const svLayerB = document.getElementById('sv-layer-b') as HTMLElement;
+  const vehicleRoot = document.getElementById('vehicle-3d-root') as HTMLElement;
   const warpFlash = document.getElementById('warp-flash') as HTMLElement;
   const burstCanvasEl = document.getElementById('burst-canvas') as HTMLCanvasElement;
   const toastContainer = document.getElementById('toast-container') as HTMLElement;
 
   const streetLabel = document.getElementById('street-label') as HTMLElement;
   const eraChip = document.getElementById('era-chip') as HTMLElement;
+  const dateChip = document.getElementById('date-chip') as HTMLElement;
+  const fallbackChip = document.getElementById('fallback-chip') as HTMLElement;
   const milesText = document.getElementById('miles-text') as HTMLElement;
   const landmarksText = document.getElementById('landmarks-text') as HTMLElement;
 
@@ -227,21 +271,21 @@ function initApp(): void {
     warpFlash.classList.add('active');
   };
 
-  const engine = new PbrGameEngine(pbrRoot, currentEra, currentCamera, currentMode, {
-    onCrash: () => {
-      sound.playCrash(0.95);
-      burstFx.trigger('CRASH!', '#fb5607', 0.5, 0.36);
-    },
-    onJump: () => sound.playJump(),
-    onRampLaunch: () => {
-      sound.playSlowMoWhoosh();
-      burstFx.trigger('AIR TIME!', '#00f5d4', 0.5, 0.32);
-    },
-    onRampLand: () => {
-      sound.playCrash(0.6);
-      burstFx.trigger('STOMP!', '#ffbe0b', 0.5, 0.42);
-    },
-  });
+  const svEngine = new StreetViewHyperlapseEngine(
+    maps,
+    svLayerA,
+    svLayerB,
+    currentEra,
+    currentMode,
+    () => sound.playJump(),
+  );
+
+  const vehicleOverlay = new VehicleOverlay3D(
+    vehicleRoot,
+    currentEra,
+    currentCamera,
+    currentMode,
+  );
 
   const minimap = new JoplinMinimap(
     mapContainer,
@@ -249,7 +293,7 @@ function initApp(): void {
       sound.unlock();
       sound.playTeleportWhoosh();
       burstFx.trigger('WARP!', '#00bbf9', 0.5, 0.36);
-      engine.teleportTo(pos.lat, pos.lng, heading);
+      svEngine.teleportTo(pos.lat, pos.lng, heading);
       minimap.updatePlayer(pos, heading ?? SPAWN_LOCATION.heading, true);
     },
     progress.visitedLandmarkIds,
@@ -287,16 +331,18 @@ function initApp(): void {
 
   const applyEraUI = (): void => {
     const is2010 = currentEra === '2010';
+    svViewport.classList.toggle('era-2010', is2010);
     eraChip.classList.toggle('era-2010', is2010);
-    eraChip.textContent = is2010 ? '2010 PRE-TORNADO' : '2026 DAYLIGHT';
+    eraChip.textContent = is2010 ? '2010 PRE-TORNADO' : '2026 LIVE';
     eraToggleBtn.classList.toggle('is-2010', is2010);
     eraToggleBtn.classList.toggle('is-2026', !is2010);
     eraToggleText.textContent = is2010 ? '2010' : '2026';
+    vehicleOverlay.setEra(currentEra);
   };
 
   const applyCameraUI = (): void => {
     camToggleText.textContent = currentCamera === 'chase' ? 'Chase' : 'Hood';
-    engine.setCameraMode(currentCamera);
+    vehicleOverlay.setCameraMode(currentCamera);
   };
 
   const applySoundUI = (): void => {
@@ -325,7 +371,8 @@ function initApp(): void {
       sound.stopRocketBoost();
       lastBoostActive = false;
     }
-    engine.setMode(currentMode);
+    svEngine.setMode(currentMode);
+    vehicleOverlay.setMode(currentMode);
   };
 
   const setMode = (nextMode: TraversalModeId): void => {
@@ -345,7 +392,7 @@ function initApp(): void {
     sound.playEraWarp(currentEra === '2010');
     triggerEraWarpFlash();
     burstFx.trigger(currentEra === '2010' ? '2010!' : '2026!', currentEra === '2010' ? '#ffbe0b' : '#00f5d4', 0.5, 0.34);
-    engine.setEra(currentEra);
+    svEngine.setEra(currentEra);
     applyEraUI();
   };
 
@@ -354,7 +401,7 @@ function initApp(): void {
     progress.preferredCamera = currentCamera;
     saveProgress(progress);
     applyCameraUI();
-    showToast(currentCamera === 'chase' ? 'Low 3D Chase Cam' : 'Hood Bumper Cam');
+    showToast(currentCamera === 'chase' ? '3D Chase Cam' : 'Hood Street View');
   };
 
   const toggleMap = (): void => {
@@ -407,7 +454,7 @@ function initApp(): void {
       if (!lm) return;
       sound.playTeleportWhoosh();
       burstFx.trigger('WARP!', lm.color, 0.5, 0.34);
-      engine.teleportTo(lm.lat, lm.lng, lm.heading);
+      svEngine.teleportTo(lm.lat, lm.lng, lm.heading);
       minimap.updatePlayer({ lat: lm.lat, lng: lm.lng }, lm.heading, true);
       if (mapExpanded) toggleMap();
     });
@@ -476,7 +523,7 @@ function initApp(): void {
     const dtSec = Math.min(0.05, Math.max(0.001, (now - prev) / 1000));
     prev = now;
 
-    const { hud, movedMeters } = engine.step(dtSec, {
+    const frame = svEngine.step(dtSec, {
       forward: keysDown.has('KeyW') || keysDown.has('ArrowUp'),
       backward: keysDown.has('KeyS') || keysDown.has('ArrowDown'),
       left: keysDown.has('KeyA') || keysDown.has('ArrowLeft'),
@@ -485,7 +532,10 @@ function initApp(): void {
       space: keysDown.has('Space'),
     });
 
-    if (movedMeters > 0.01 && movedMeters < 120) {
+    vehicleOverlay.render(dtSec, frame);
+
+    const { hud, movedMeters } = frame;
+    if (movedMeters > 0.01 && movedMeters < 240) {
       progress.milesTraveled += metersToMiles(movedMeters);
       saveTimer += dtSec;
       if (saveTimer > 1.5) {
@@ -519,6 +569,8 @@ function initApp(): void {
     speedoNum.textContent = `${Math.round(hud.speedMph)}`;
     nitroFill.style.width = `${hud.nitro.toFixed(1)}%`;
     streetLabel.textContent = hud.streetName;
+    dateChip.textContent = hud.captureDate;
+    fallbackChip.classList.toggle('visible', currentEra === '2010' && hud.isPost2011Fallback);
     milesText.textContent = `${progress.milesTraveled.toFixed(2)} MI`;
 
     radarSyncTimer += dtSec;
@@ -528,11 +580,11 @@ function initApp(): void {
       checkLandmarks(hud.lat, hud.lng);
     }
 
-    burstFx.render(dtSec, hud.isBoosting, hud.isSlowMo);
+    burstFx.render(dtSec, hud.isBoosting, false);
     window.requestAnimationFrame(tick);
   };
 
   window.requestAnimationFrame(tick);
 }
 
-initApp();
+void initApp();

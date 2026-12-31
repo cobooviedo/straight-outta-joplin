@@ -68,6 +68,8 @@ export class JoplinMapEngine {
       center: [this.lng, this.lat],
       zoom: this.currentZoom,
       pitch: TRAVERSAL_MODES[initialMode].pitch,
+      maxPitch: 85,
+      maxZoom: 22,
       bearing: this.headingDeg,
       maxBounds: [
         [JOPLIN_BOUNDS.west - 0.015, JOPLIN_BOUNDS.south - 0.015],
@@ -86,6 +88,7 @@ export class JoplinMapEngine {
       this.styleLoaded = true;
       this.map.resize();
       this.applyArcadeMapStyling();
+      this.applySkyAtmosphere();
       this.applyMapStyleMode();
       this.updateEraMarkers();
       this.onReady?.();
@@ -154,54 +157,66 @@ export class JoplinMapEngine {
       }
 
       if (layer.type === 'line') {
+        // Wide readable street-level asphalt
         if (id.includes('motorway') || id.includes('trunk') || id.includes('primary')) {
           if (id.includes('casing')) {
-            this.safePaint(layer.id, 'line-color', '#111827');
+            this.safePaint(layer.id, 'line-color', '#181c24');
           } else {
-            this.safePaint(layer.id, 'line-color', '#ffbe0b');
+            this.safePaint(layer.id, 'line-color', '#3a404d');
+            this.safePaint(layer.id, 'line-width', 18);
           }
         } else if (id.includes('secondary') || id.includes('tertiary')) {
           if (id.includes('casing')) {
-            this.safePaint(layer.id, 'line-color', '#1f2937');
+            this.safePaint(layer.id, 'line-color', '#1e2430');
           } else {
-            this.safePaint(layer.id, 'line-color', '#ffffff');
+            this.safePaint(layer.id, 'line-color', '#4c5363');
+            this.safePaint(layer.id, 'line-width', 13);
           }
         } else if (id.includes('street') || id.includes('road') || id.includes('minor')) {
           if (id.includes('casing')) {
-            this.safePaint(layer.id, 'line-color', '#334155');
+            this.safePaint(layer.id, 'line-color', '#2d3340');
           } else {
-            this.safePaint(layer.id, 'line-color', '#f8fafc');
+            this.safePaint(layer.id, 'line-color', '#687082');
           }
         } else if (id.includes('waterway')) {
           this.safePaint(layer.id, 'line-color', '#0096c7');
         }
       }
 
-      // Stylized cartoon 3D buildings with vibrant Joplin neighborhood heights/colors
+      // Tall realistic Joplin 3D buildings (1.35x scale, varied brick/limestone/concrete palette!)
       if (layer.type === 'fill-extrusion') {
         this.safePaint(layer.id, 'fill-extrusion-color', [
-          'interpolate',
-          ['linear'],
-          ['coalesce', ['get', 'render_height'], 8],
-          0, '#f4a261',
-          7, '#e76f51',
-          14, '#e63946',
-          24, '#8338ec',
-          40, '#00bbf9',
+          'match',
+          ['%', ['round', ['*', ['coalesce', ['get', 'render_height'], 7], 3.7]], 6],
+          0, '#a34b3b', // historic brick red
+          1, '#cbb591', // warm tan limestone
+          2, '#8b929a', // weathered concrete
+          3, '#b88c68', // sandstone ochre
+          4, '#735f5c', // dark slate brick
+          '#d1c2aa', // cream stucco
         ]);
-        this.safePaint(layer.id, 'fill-extrusion-opacity', 0.92);
+        this.safePaint(layer.id, 'fill-extrusion-opacity', 0.96);
         this.safePaint(layer.id, 'fill-extrusion-height', [
-          'max',
-          6,
-          ['coalesce', ['get', 'render_height'], 8],
+          '*',
+          1.35,
+          ['max', 6, ['coalesce', ['get', 'render_height'], 8]],
         ]);
+        this.safePaint(layer.id, 'fill-extrusion-vertical-gradient', true);
       }
 
-      // Razor-sharp high-contrast street names & labels!
-      if (layer.type === 'symbol' && (id.includes('road') || id.includes('highway') || id.includes('street') || id.includes('poi'))) {
-        this.safePaint(layer.id, 'text-halo-color', '#0a0c14');
-        this.safePaint(layer.id, 'text-halo-width', 2);
-        this.safePaint(layer.id, 'text-color', id.includes('poi') ? '#ffbe0b' : '#ffffff');
+      // Hide cluttering tiny POI icons/labels at street level — keep crisp road names!
+      if (layer.type === 'symbol') {
+        if (id.startsWith('poi_') || id.includes('poi')) {
+          try {
+            this.map.setLayoutProperty(layer.id, 'visibility', 'none');
+          } catch {
+            // ignore
+          }
+        } else if (id.includes('road') || id.includes('highway') || id.includes('street')) {
+          this.safePaint(layer.id, 'text-halo-color', '#0a0c14');
+          this.safePaint(layer.id, 'text-halo-width', 2.4);
+          this.safePaint(layer.id, 'text-color', '#ffffff');
+        }
       }
     }
 
@@ -371,10 +386,44 @@ export class JoplinMapEngine {
     }
   }
 
+  private applySkyAtmosphere(): void {
+    if (!this.styleLoaded) return;
+    try {
+      if (this.era === '2010') {
+        // Warm golden-afternoon sky & dusty horizon haze
+        this.map.setSky({
+          'sky-color': '#4d7cb8',
+          'horizon-color': '#f5cb8c',
+          'fog-color': '#edd0a1',
+          'sky-horizon-blend': 0.55,
+          'horizon-fog-blend': 0.72,
+          'fog-ground-blend': 0.35,
+          'atmosphere-blend': 0.9,
+        });
+      } else {
+        // Crisp sunny Joplin daylight blue sky & clean atmospheric fog
+        this.map.setSky({
+          'sky-color': '#2577dc',
+          'horizon-color': '#b7e2ff',
+          'fog-color': '#d7eefc',
+          'sky-horizon-blend': 0.52,
+          'horizon-fog-blend': 0.72,
+          'fog-ground-blend': 0.38,
+          'atmosphere-blend': 0.9,
+        });
+      }
+    } catch {
+      // Fallback safely if sky API unavailable on older GL drivers.
+    }
+  }
+
   public setEra(era: EraMode): void {
     if (this.era === era) return;
     this.era = era;
-    if (this.styleLoaded) this.updateEraMarkers();
+    if (this.styleLoaded) {
+      this.applySkyAtmosphere();
+      this.updateEraMarkers();
+    }
   }
 
   public setMapStyle(style: MapStyleMode): void {

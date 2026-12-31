@@ -9,16 +9,16 @@ interface Particle {
   bornAt: number;
   lifeMs: number;
   color: string;
-  kind: 'smoke' | 'spark' | 'skid';
+  kind: 'smoke' | 'spark' | 'flame' | 'skid';
 }
 
 interface ComicBurst {
   text: string;
   color: string;
-  x: number; // normalized 0..1
-  y: number; // normalized 0..1
+  x: number;
+  y: number;
   bornAt: number;
-  durationMs: number; // Strictly 600ms so pops NEVER stick on screen!
+  durationMs: number;
   angle: number;
 }
 
@@ -32,10 +32,9 @@ interface SpeedLine {
 }
 
 /**
- * Crisp high-DPI HTML5 Canvas rendering:
- * - Lower-center stylized vehicle chase sprites (Walk, Kick Scooter, Cruiser Bike, Giant Rocket Ship Cargo Hippy Van)
- * - Drift tire marks, exhaust smoke, sparks, and Rocket Boost flames
- * - Strictly timestamp-expiring comic pops (never get stuck!)
+ * High-DPI HTML5 Canvas rendering all 4 vehicles from a gritty, cinematic
+ * LOW REAR 3/4 CHASE-CAM perspective anchored near bottom-center, complete with
+ * volumetric billowing exhaust smoke puffs and orange/blue rocket thruster flames.
  */
 export class VehicleEffectsCanvas {
   private readonly canvas: HTMLCanvasElement;
@@ -56,14 +55,14 @@ export class VehicleEffectsCanvas {
     this.resize();
     window.addEventListener('resize', () => this.resize());
 
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 42; i++) {
       this.speedLines.push({
-        angle: (Math.PI * 2 * i) / 38 + (Math.random() - 0.5) * 0.14,
+        angle: (Math.PI * 2 * i) / 42 + (Math.random() - 0.5) * 0.14,
         radius: 0.3 + Math.random() * 0.55,
-        length: 55 + Math.random() * 120,
-        width: 1.5 + Math.random() * 3,
-        speed: 0.75 + Math.random() * 1.15,
-        hue: i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#00f5d4' : '#ffbe0b',
+        length: 62 + Math.random() * 130,
+        width: 1.5 + Math.random() * 3.2,
+        speed: 0.78 + Math.random() * 1.2,
+        hue: i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#38bdf8' : '#ffbe0b',
       });
     }
   }
@@ -79,13 +78,10 @@ export class VehicleEffectsCanvas {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  public triggerBurst(text: string, color = '#ffbe0b', normX = 0.5, normY = 0.38): void {
+  public triggerBurst(text: string, color = '#ffbe0b', normX = 0.5, normY = 0.36): void {
     const now = performance.now();
-    // Prevent rapid-spam stacking on held keys
     if (text === 'BOOST!' && now - this.lastBurstAt < 450) return;
     this.lastBurstAt = now;
-
-    // Keep max 2 active bursts so screen stays super crisp
     if (this.bursts.length >= 2) this.bursts.shift();
     this.bursts.push({
       text,
@@ -103,404 +99,535 @@ export class VehicleEffectsCanvas {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.width, this.height);
 
-    this.animPhase += dtSec * (3.2 + hud.speedMph * 0.26);
+    this.animPhase += dtSec * (3.6 + hud.speedMph * 0.26);
 
-    // Anchor vehicle crisply in lower-center of the tilted 3D map perspective
+    // Anchor vehicles firmly near bottom-center for dramatic low street-level chase cam!
     const cx = this.width * 0.5;
-    const cy = this.height * 0.72;
-    const liftPx = hud.jumpHeight * 42;
+    const cy = this.height * 0.81;
+    const scale = Math.min(1.16, Math.max(0.76, this.width / 1180));
+    const liftPx = hud.jumpHeight * 48;
     const shakeX = hud.isBoosting ? (Math.random() - 0.5) * 4.5 : 0;
     const shakeY = hud.isBoosting ? (Math.random() - 0.5) * 3.5 : 0;
 
-    // Radial speed lines during Rocket Boost or high speed
-    const speedIntensity = hud.isBoosting ? 1 : hud.speedMph > 40 ? 0.35 : 0;
+    // Speed lines on Rocket Boost or high speed
+    const speedIntensity = hud.isBoosting ? 1 : hud.speedMph > 34 ? 0.38 : 0;
     if (speedIntensity > 0.05) {
       this.drawSpeedLines(dtSec, speedIntensity, hud.isBoosting);
     }
 
-    // Spawn drift skidmarks & Rocket Boost exhaust particles
-    if (hud.isDrifting && hud.isMoving && (mode === 'van' || mode === 'bike')) {
-      const wheelSpread = mode === 'van' ? 24 : 4;
-      this.particles.push(
-        { x: cx - wheelSpread, y: cy + 28, vx: -hud.steerNormalized * 16, vy: 120, size: mode === 'van' ? 6 : 3, bornAt: now, lifeMs: 420, color: 'rgba(15,18,26,0.52)', kind: 'skid' },
-        { x: cx + wheelSpread, y: cy + 28, vx: -hud.steerNormalized * 16, vy: 120, size: mode === 'van' ? 6 : 3, bornAt: now, lifeMs: 420, color: 'rgba(15,18,26,0.52)', kind: 'skid' },
-      );
-      if (Math.random() < 0.75) {
+    // Spawn volumetric exhaust smoke puffs + flames behind the Hippy Van!
+    if (mode === 'van' && (hud.isMoving || hud.isBoosting)) {
+      const nozzleL = cx - 20 * scale;
+      const nozzleR = cx + 20 * scale;
+      const nozzleY = cy - 138 * scale;
+
+      // Ground exhaust pipe puff
+      if (Math.random() < (hud.isBoosting ? 0.95 : 0.45)) {
         this.particles.push({
-          x: cx + (Math.random() - 0.5) * 40,
-          y: cy + 28,
-          vx: (Math.random() - 0.5) * 45,
-          vy: 55 + Math.random() * 55,
-          size: 8 + Math.random() * 10,
+          x: cx - 34 * scale + (Math.random() - 0.5) * 14,
+          y: cy + 8 * scale,
+          vx: -hud.steerNormalized * 55 + (Math.random() - 0.5) * 40,
+          vy: 42 + Math.random() * 55,
+          size: (hud.isBoosting ? 14 : 9) + Math.random() * 14,
           bornAt: now,
-          lifeMs: 480,
-          color: 'rgba(241,245,249,0.6)',
+          lifeMs: hud.isBoosting ? 620 : 480,
+          color: hud.isBoosting ? 'rgba(255,220,180,0.68)' : 'rgba(226,232,240,0.48)',
+          kind: 'smoke',
+        });
+      }
+
+      // Billowing rocket smoke & blazing orange/blue plasma sparks
+      if (hud.isBoosting) {
+        for (const nx of [nozzleL, nozzleR]) {
+          this.particles.push({
+            x: nx + (Math.random() - 0.5) * 12,
+            y: nozzleY - 8 + Math.random() * 8,
+            vx: -hud.steerNormalized * 75 + (Math.random() - 0.5) * 65,
+            vy: -45 - Math.random() * 55,
+            size: 10 + Math.random() * 14,
+            bornAt: now,
+            lifeMs: 420,
+            color: Math.random() < 0.45 ? 'rgba(255,145,45,0.68)' : 'rgba(235,240,248,0.6)',
+            kind: 'smoke',
+          });
+          this.particles.push({
+            x: nx + (Math.random() - 0.5) * 14,
+            y: nozzleY + (Math.random() - 0.5) * 10,
+            vx: (nx < cx ? -1 : 1) * (35 + Math.random() * 55),
+            vy: -60 - Math.random() * 80,
+            size: 4 + Math.random() * 5,
+            bornAt: now,
+            lifeMs: 240,
+            color: Math.random() < 0.45 ? '#38bdf8' : '#ffbe0b',
+            kind: 'spark',
+          });
+        }
+      }
+    }
+
+    // Tire drift smoke & skidmarks
+    if (hud.isDrifting && hud.isMoving && (mode === 'van' || mode === 'bike')) {
+      const spread = mode === 'van' ? 48 * scale : 6;
+      this.particles.push(
+        { x: cx - spread, y: cy + 20 * scale, vx: -hud.steerNormalized * 20, vy: 110, size: mode === 'van' ? 7 : 3, bornAt: now, lifeMs: 420, color: 'rgba(15,18,26,0.52)', kind: 'skid' },
+        { x: cx + spread, y: cy + 20 * scale, vx: -hud.steerNormalized * 20, vy: 110, size: mode === 'van' ? 7 : 3, bornAt: now, lifeMs: 420, color: 'rgba(15,18,26,0.52)', kind: 'skid' },
+      );
+      if (Math.random() < 0.72) {
+        this.particles.push({
+          x: cx + (Math.random() - 0.5) * 90 * scale,
+          y: cy + 16 * scale,
+          vx: (Math.random() - 0.5) * 55,
+          vy: 45 + Math.random() * 40,
+          size: 14 + Math.random() * 16,
+          bornAt: now,
+          lifeMs: 560,
+          color: 'rgba(241,245,249,0.55)',
           kind: 'smoke',
         });
       }
     }
 
-    if (hud.isBoosting && mode === 'van') {
-      for (let i = 0; i < 2; i++) {
-        this.particles.push({
-          x: cx + (Math.random() - 0.5) * 18,
-          y: cy + 38,
-          vx: (Math.random() - 0.5) * 40,
-          vy: 160 + Math.random() * 120,
-          size: 7 + Math.random() * 12,
-          bornAt: now,
-          lifeMs: 320,
-          color: i % 2 === 0 ? '#ffbe0b' : '#ff006e',
-          kind: 'spark',
-        });
-      }
+    if (this.particles.length > 160) {
+      this.particles.splice(0, this.particles.length - 160);
     }
 
-    // Cap particle buffer
-    if (this.particles.length > 120) {
-      this.particles.splice(0, this.particles.length - 120);
-    }
+    // Draw background tire skids/smoke behind vehicle
+    this.drawParticles(now, dtSec, 'skid');
+    this.drawParticles(now, dtSec, 'smoke');
 
-    this.drawParticles(now, dtSec);
-
-    // Draw crisp vehicle sprite
+    // Draw vehicle sprite (rear 3/4 chase cam!)
     ctx.save();
     ctx.translate(cx + shakeX, cy + shakeY);
+    ctx.scale(scale, scale);
 
-    // Grounded contact shadow stays on road when hopping!
+    // Wide grounded contact shadow on asphalt
     const shadowScale = Math.max(0.55, 1 - hud.jumpHeight * 0.45);
-    ctx.fillStyle = 'rgba(10, 12, 20, 0.36)';
+    ctx.fillStyle = 'rgba(8, 10, 18, 0.48)';
     ctx.beginPath();
-    const srX = mode === 'van' ? 42 : mode === 'bike' ? 20 : 18;
-    const srY = mode === 'van' ? 56 : mode === 'bike' ? 28 : 16;
-    ctx.ellipse(0, 10, srX * shadowScale, srY * shadowScale, 0, 0, Math.PI * 2);
+    const srX = mode === 'van' ? 78 : mode === 'bike' ? 28 : 26;
+    const srY = mode === 'van' ? 22 : 12;
+    ctx.ellipse(0, 16, srX * shadowScale, srY * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Vehicle body lifted by jumpHeight and tilted cleanly into turns/drifts
-    const tiltDeg = hud.steerNormalized * (mode === 'bike' ? 14 : mode === 'scooter' ? 10 : 7) + hud.slipAngleDeg * 0.55;
+    // Dynamic lean/roll into turns & drifts
+    const rollDeg = hud.steerNormalized * (mode === 'bike' ? 12 : mode === 'scooter' ? 9 : 4.2) + hud.slipAngleDeg * 0.25;
     ctx.translate(0, -liftPx);
-    ctx.rotate((tiltDeg * Math.PI) / 180);
+    ctx.rotate((rollDeg * Math.PI) / 180);
 
     switch (mode) {
       case 'walk':
-        this.drawWalker(ctx, hud);
+        this.drawWalkerRear(ctx, hud);
         break;
       case 'scooter':
-        this.drawScooter(ctx, hud);
+        this.drawScooterRear(ctx, hud);
         break;
       case 'bike':
-        this.drawBike(ctx, hud);
+        this.drawBikeRear(ctx, hud);
         break;
       case 'van':
-        this.drawRocketVan(ctx, hud, now);
+        this.drawRocketVanRear(ctx, hud, now);
         break;
     }
 
     ctx.restore();
 
+    // Draw sparks cleanly radiating from nozzles (kept crisp & subtle)
+    this.drawParticles(now, dtSec, 'spark');
+
     // Strictly time-expiring comic pops (never stay stuck!)
     this.drawBursts(now);
   }
 
-  private drawWalker(ctx: CanvasRenderingContext2D, hud: MapHudState): void {
-    const stride = hud.isMoving && !hud.isAirborne ? Math.sin(this.animPhase * 1.5) * 9 : 0;
-    const bob = hud.isMoving && !hud.isAirborne ? Math.abs(Math.sin(this.animPhase * 1.5)) * 3 : 0;
+  private drawWalkerRear(ctx: CanvasRenderingContext2D, hud: MapHudState): void {
+    const stride = hud.isMoving && !hud.isAirborne ? Math.sin(this.animPhase * 1.6) * 8 : 0;
+    const bob = hud.isMoving && !hud.isAirborne ? Math.abs(Math.sin(this.animPhase * 1.6)) * 5 : 0;
 
-    // Shoes / legs
-    ctx.fillStyle = '#ff006e';
     ctx.strokeStyle = '#0a0c14';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
+
+    // Legs & sneaker heels
+    ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.ellipse(-7, 2 - stride, 6, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(7, 2 + stride, 6, 9, 0, 0, Math.PI * 2);
+    ctx.roundRect(-18, -32 + stride - bob, 14, 42, 6);
+    ctx.roundRect(4, -32 - stride - bob, 14, 42, 6);
     ctx.fill();
     ctx.stroke();
 
-    // Swinging arms
-    ctx.fillStyle = '#3a86ff';
+    ctx.fillStyle = '#ff006e';
     ctx.beginPath();
-    ctx.roundRect(-20, -14 + stride * 0.8 - bob, 10, 20, 5);
-    ctx.roundRect(10, -14 - stride * 0.8 - bob, 10, 20, 5);
+    ctx.roundRect(-19, 4 + stride - bob, 16, 12, 4);
+    ctx.roundRect(3, 4 - stride - bob, 16, 12, 4);
     ctx.fill();
     ctx.stroke();
 
-    // Jacket shoulders + torso
+    // Arms swinging
     ctx.fillStyle = '#3a86ff';
     ctx.beginPath();
-    ctx.roundRect(-14, -18 - bob, 28, 22, 9);
+    ctx.roundRect(-34, -84 - stride * 0.7 - bob, 13, 44, 6);
+    ctx.roundRect(21, -84 + stride * 0.7 - bob, 13, 44, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Jacket back
+    ctx.fillStyle = '#3a86ff';
+    ctx.beginPath();
+    ctx.roundRect(-24, -88 - bob, 48, 60, 12);
     ctx.fill();
     ctx.stroke();
 
     // Yellow arcade backpack
     ctx.fillStyle = '#ffbe0b';
     ctx.beginPath();
-    ctx.roundRect(-10, -8 - bob, 20, 17, 5);
+    ctx.roundRect(-18, -80 - bob, 36, 42, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fb5607';
+    ctx.fillRect(-13, -52 - bob, 26, 8);
+
+    // Head & red cap back
+    ctx.fillStyle = '#e5b890';
+    ctx.beginPath();
+    ctx.arc(0, -104 - bob, 15, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Head + red cap facing forward (up!)
     ctx.fillStyle = '#ff006e';
     ctx.beginPath();
-    ctx.arc(0, -18 - bob, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Cap brim facing up
-    ctx.fillStyle = '#d90429';
-    ctx.beginPath();
-    ctx.ellipse(0, -28 - bob, 8.5, 5, 0, Math.PI, 0);
+    ctx.arc(0, -108 - bob, 15.5, Math.PI, 0);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
   }
 
-  private drawScooter(ctx: CanvasRenderingContext2D, hud: MapHudState): void {
-    const kick = hud.isMoving && !hud.isAirborne ? Math.sin(this.animPhase * 1.4) * 10 : 0;
+  private drawScooterRear(ctx: CanvasRenderingContext2D, hud: MapHudState): void {
+    const kick = hud.isMoving && !hud.isAirborne ? Math.sin(this.animPhase * 1.45) * 10 : 0;
 
-    // Scooter deck
-    ctx.fillStyle = '#ffbe0b';
     ctx.strokeStyle = '#0a0c14';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
+
+    // Rear tiny wheel & fender
+    ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.roundRect(-7, -30, 14, 52, 6);
+    ctx.roundRect(-8, -14, 16, 28, 7);
     ctx.fill();
     ctx.stroke();
 
-    // Front wheel + T-bar
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(-3, -38, 6, 12);
-    ctx.strokeStyle = '#00bbf9';
+    // Glowing yellow/cyan deck
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.roundRect(-18, -18, 36, 14, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // T-bar stem & wide grips visible ahead of rider
+    ctx.strokeStyle = '#cbd5e1';
     ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(0, -96);
+    ctx.stroke();
+    ctx.strokeStyle = '#00bbf9';
+    ctx.lineWidth = 9;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-18, -24);
-    ctx.lineTo(18, -24);
+    ctx.moveTo(-36, -94);
+    ctx.lineTo(36, -94);
     ctx.stroke();
-    ctx.strokeStyle = '#0a0c14';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-19, -27, 38, 6);
 
-    // Kick leg
+    // Rider legs (one on deck, one kick-pushing)
+    ctx.strokeStyle = '#0a0c14';
+    ctx.lineWidth = 3.5;
     ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.roundRect(7, 0 + kick, 9, 18, 4);
+    ctx.roundRect(-14, -52, 13, 38, 6);
+    ctx.roundRect(6, -50 + kick, 13, 36, 6);
     ctx.fill();
     ctx.stroke();
 
-    // Rider torso & helmet
+    // Rider hoodie back
     ctx.fillStyle = '#00bbf9';
-    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(-13, -18, 26, 26, 10);
+    ctx.roundRect(-24, -104, 48, 56, 13);
     ctx.fill();
     ctx.stroke();
 
+    // Helmet
     ctx.fillStyle = '#ffbe0b';
     ctx.beginPath();
-    ctx.arc(0, -10, 10.5, 0, Math.PI * 2);
+    ctx.arc(0, -120, 16, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  private drawBike(ctx: CanvasRenderingContext2D, hud: MapHudState): void {
-    const pedal = hud.isMoving ? Math.sin(this.animPhase * 1.5) * 4 : 0;
+  private drawBikeRear(ctx: CanvasRenderingContext2D, hud: MapHudState): void {
+    const pedal = hud.isMoving ? Math.sin(this.animPhase * 1.5) * 6 : 0;
 
-    // Front & rear tires
-    ctx.fillStyle = '#0f172a';
     ctx.strokeStyle = '#0a0c14';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 3.5;
+
+    // Rear tire grounded on asphalt
+    ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.roundRect(-4.5, -42, 9, 26, 4);
-    ctx.roundRect(-4.5, 16, 9, 26, 4);
+    ctx.roundRect(-10, -40, 20, 56, 9);
     ctx.fill();
     ctx.stroke();
 
-    // Red frame & front basket
-    ctx.fillStyle = '#b45309';
-    ctx.fillRect(-10, -34, 20, 11);
-    ctx.strokeRect(-10, -34, 20, 11);
+    // Rear red fender & glowing taillight
+    ctx.fillStyle = '#e11d48';
+    ctx.beginPath();
+    ctx.roundRect(-12, -46, 24, 18, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ff006e';
+    ctx.beginPath();
+    ctx.arc(0, -34, 5.5, 0, Math.PI * 2);
+    ctx.fill();
 
+    // Cruiser chrome handlebars peeking out
     ctx.strokeStyle = '#e2e8f0';
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 8;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-22, -22);
-    ctx.quadraticCurveTo(0, -28, 22, -22);
+    ctx.moveTo(-48, -96);
+    ctx.quadraticCurveTo(0, -106, 48, -96);
     ctx.stroke();
 
-    // Rider leaning forward
-    ctx.fillStyle = '#ffbe0b';
+    // Saddle & legs pedaling
     ctx.strokeStyle = '#0a0c14';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
+    ctx.fillStyle = '#1e293b';
     ctx.beginPath();
-    ctx.roundRect(-14, -14 + pedal * 0.4, 28, 28, 11);
+    ctx.roundRect(-24, -62 + pedal, 14, 42, 6);
+    ctx.roundRect(10, -62 - pedal, 14, 42, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rider jacket back
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.roundRect(-26, -118, 52, 58, 14);
     ctx.fill();
     ctx.stroke();
 
     // Helmet
     ctx.fillStyle = '#ff006e';
     ctx.beginPath();
-    ctx.arc(0, -8 + pedal * 0.4, 11, 0, Math.PI * 2);
+    ctx.arc(0, -134, 17, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
 
-  private drawRocketVan(ctx: CanvasRenderingContext2D, hud: MapHudState, now: number): void {
-    const rumble = hud.isMoving ? Math.sin(now * 0.04) * 1.2 : 0;
+  private drawRocketVanRear(ctx: CanvasRenderingContext2D, hud: MapHudState, now: number): void {
+    const rumble = hud.isMoving ? Math.sin(now * 0.045) * 1.6 : 0;
     ctx.translate(0, rumble);
 
-    // Rocket boost blazing exhaust cone from rear roof rocket!
-    if (hud.isBoosting) {
-      const flick = 0.85 + Math.sin(now * 0.065) * 0.25;
-      ctx.save();
-      ctx.fillStyle = '#ff006e';
-      ctx.strokeStyle = '#0a0c14';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-16, 40);
-      ctx.lineTo(0, 40 + 66 * flick);
-      ctx.lineTo(16, 40);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = '#ffbe0b';
-      ctx.beginPath();
-      ctx.moveTo(-9, 40);
-      ctx.lineTo(0, 40 + 44 * flick);
-      ctx.lineTo(9, 40);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // 4 subtle wheel edges peaking out
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(-34, -36, 9, 18);
-    ctx.fillRect(25, -36, 9, 18);
-    ctx.fillRect(-34, 16, 9, 20);
-    ctx.fillRect(25, 16, 9, 20);
-
-    // Headlight beams forward onto the Joplin street
-    const beamGrad = ctx.createLinearGradient(0, -52, 0, -138);
-    beamGrad.addColorStop(0, 'rgba(255, 244, 178, 0.34)');
-    beamGrad.addColorStop(1, 'rgba(255, 244, 178, 0)');
-    ctx.fillStyle = beamGrad;
-    ctx.beginPath();
-    ctx.moveTo(-24, -50);
-    ctx.lineTo(-48, -135);
-    ctx.lineTo(48, -135);
-    ctx.lineTo(24, -50);
-    ctx.closePath();
-    ctx.fill();
-
-    // Main Cargo Hippy Van Body (bold cel-shaded tie-dye!)
-    const bodyGrad = ctx.createLinearGradient(-30, -50, 30, 50);
-    bodyGrad.addColorStop(0, '#ffbe0b');
-    bodyGrad.addColorStop(0.35, '#ff006e');
-    bodyGrad.addColorStop(0.7, '#8338ec');
-    bodyGrad.addColorStop(1, '#00bbf9');
-    ctx.fillStyle = bodyGrad;
     ctx.strokeStyle = '#0a0c14';
     ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.roundRect(-30, -52, 60, 100, 14);
-    ctx.fill();
-    ctx.stroke();
 
-    // Windshield tint (front)
+    // 1. Rear chunky tires planted firmly on street
     ctx.fillStyle = '#0f172a';
     ctx.beginPath();
-    ctx.roundRect(-24, -44, 48, 17, 7);
+    ctx.roundRect(-68, -28, 28, 44, 8);
+    ctx.roundRect(40, -28, 28, 44, 8);
     ctx.fill();
-    ctx.strokeStyle = '#00f5d4';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(-18, -32);
-    ctx.lineTo(-4, -42);
-    ctx.moveTo(0, -30);
-    ctx.lineTo(14, -41);
     ctx.stroke();
 
-    // Groovy cream roof panel + Peace Sign medallion
-    ctx.fillStyle = '#fff8dc';
+    // Dark rear axle undercarriage
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(-52, -16, 104, 14);
+
+    // 2. Main Tie-Dye Cargo Hippy Van Rear Body (tall boxy rear silhouette!)
+    const bodyGrad = ctx.createLinearGradient(-64, -108, 64, -6);
+    bodyGrad.addColorStop(0, '#ffbe0b');
+    bodyGrad.addColorStop(0.28, '#ff006e');
+    bodyGrad.addColorStop(0.62, '#8338ec');
+    bodyGrad.addColorStop(1, '#00bbf9');
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.roundRect(-64, -106, 128, 96, 16);
+    ctx.fill();
+    ctx.stroke();
+
+    // Roof cap bevel
+    ctx.fillStyle = '#fff7ed';
+    ctx.beginPath();
+    ctx.roundRect(-58, -116, 116, 18, 9);
+    ctx.fill();
+    ctx.stroke();
+
+    // Split cargo barn-door center seam
     ctx.strokeStyle = '#0a0c14';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, -102);
+    ctx.lineTo(0, -12);
+    ctx.stroke();
+
+    // Twin rear windshield glass panels reflecting sky
+    const glassGrad = ctx.createLinearGradient(0, -96, 0, -64);
+    glassGrad.addColorStop(0, '#38bdf8');
+    glassGrad.addColorStop(0.55, '#0f172a');
+    glassGrad.addColorStop(1, '#1e293b');
+    ctx.fillStyle = glassGrad;
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.roundRect(-25, -24, 50, 62, 10);
+    ctx.roundRect(-50, -96, 44, 34, 6);
+    ctx.roundRect(6, -96, 44, 34, 6);
     ctx.fill();
     ctx.stroke();
 
-    // Rear brake lights glowing bright red/magenta
-    ctx.fillStyle = '#ff006e';
-    ctx.fillRect(-25, 44, 14, 6);
-    ctx.fillRect(11, 44, 14, 6);
-
-    // GIANT SILVER RETRO ROCKET strapped on the roof!
-    // Red side fins
-    ctx.fillStyle = '#ff006e';
-    ctx.strokeStyle = '#0a0c14';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-12, 20);
-    ctx.lineTo(-27, 42);
-    ctx.lineTo(-12, 36);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(12, 20);
-    ctx.lineTo(27, 42);
-    ctx.lineTo(12, 36);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Silver rocket fuselage
-    const rocketGrad = ctx.createLinearGradient(-13, 0, 13, 0);
-    rocketGrad.addColorStop(0, '#64748b');
-    rocketGrad.addColorStop(0.35, '#ffffff');
-    rocketGrad.addColorStop(0.65, '#cbd5e1');
-    rocketGrad.addColorStop(1, '#334155');
-    ctx.fillStyle = rocketGrad;
-    ctx.beginPath();
-    ctx.roundRect(-12, -26, 24, 66, 9);
-    ctx.fill();
-    ctx.stroke();
-
-    // Bright red retro nosecone pointing forward!
-    ctx.fillStyle = '#ff006e';
-    ctx.beginPath();
-    ctx.moveTo(-12, -24);
-    ctx.quadraticCurveTo(0, -64, 12, -24);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Peace sign emblem on the rocket belly
-    ctx.strokeStyle = '#0a0c14';
+    // Peace sign sticker on left door & Route 66 badge on right door
     ctx.fillStyle = '#ffbe0b';
-    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(0, 6, 8, 0, Math.PI * 2);
+    ctx.arc(-28, -44, 13, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(0, -2);
-    ctx.lineTo(0, 14);
-    ctx.moveTo(0, 6);
-    ctx.lineTo(-5.5, 11);
-    ctx.moveTo(0, 6);
-    ctx.lineTo(5.5, 11);
+    ctx.moveTo(-28, -57);
+    ctx.lineTo(-28, -31);
+    ctx.moveTo(-28, -44);
+    ctx.lineTo(-37, -35);
+    ctx.moveTo(-28, -44);
+    ctx.lineTo(-19, -35);
     ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.roundRect(15, -56, 26, 24, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ff006e';
+    ctx.font = '900 13px "Impact", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('66', 28, -43);
+
+    // 3. Glowing Twin Taillights casting red road glow!
+    const tlColor = hud.isBoosting ? '#fff3b0' : '#ff006e';
+    ctx.save();
+    ctx.shadowColor = '#ff006e';
+    ctx.shadowBlur = hud.isBoosting ? 24 : 14;
+    ctx.fillStyle = tlColor;
+    ctx.beginPath();
+    ctx.roundRect(-58, -48, 16, 26, 5);
+    ctx.roundRect(42, -48, 16, 26, 5);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#0a0c14';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(-58, -48, 16, 26);
+    ctx.strokeRect(42, -48, 16, 26);
+
+    // 4. Chrome Rear Bumper + JOPLIN License Plate
+    const bumpGrad = ctx.createLinearGradient(0, -18, 0, 2);
+    bumpGrad.addColorStop(0, '#f8fafc');
+    bumpGrad.addColorStop(0.5, '#94a3b8');
+    bumpGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = bumpGrad;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(-70, -16, 140, 18, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffbe0b';
+    ctx.fillRect(-19, -13, 38, 12);
+    ctx.strokeRect(-19, -13, 38, 12);
+    ctx.fillStyle = '#0a0c14';
+    ctx.font = '900 8px monospace';
+    ctx.fillText('JPLN MO', 0, -6.5);
+
+    // 5. Roof Rack + GIANT TWIN-NOZZLE SILVER ROCKET facing straight at camera!
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-48, -124, 96, 8);
+    ctx.strokeRect(-48, -124, 96, 8);
+
+    // Red retro rocket fins sweeping out
+    ctx.fillStyle = '#ff006e';
+    ctx.beginPath();
+    ctx.moveTo(-22, -148);
+    ctx.lineTo(-56, -120);
+    ctx.lineTo(-22, -124);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(22, -148);
+    ctx.lineTo(56, -120);
+    ctx.lineTo(22, -124);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Central dorsal fin
+    ctx.beginPath();
+    ctx.moveTo(-4, -152);
+    ctx.lineTo(0, -184);
+    ctx.lineTo(4, -152);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Silver twin rocket pods
+    const podGrad = ctx.createLinearGradient(-34, -160, 34, -118);
+    podGrad.addColorStop(0, '#475569');
+    podGrad.addColorStop(0.32, '#f8fafc');
+    podGrad.addColorStop(0.65, '#cbd5e1');
+    podGrad.addColorStop(1, '#334155');
+    ctx.fillStyle = podGrad;
+    ctx.beginPath();
+    ctx.arc(-20, -138, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(20, -138, 19, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Thruster nozzle dark throats
+    ctx.fillStyle = '#09090b';
+    ctx.beginPath();
+    ctx.arc(-20, -138, 12.5, 0, Math.PI * 2);
+    ctx.arc(20, -138, 12.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Active orange/blue plasma thruster cores bursting toward camera!
+    if (hud.isBoosting || hud.isMoving) {
+      const power = hud.isBoosting ? 1.0 : 0.42;
+      const flick = 0.85 + Math.sin(now * 0.08) * 0.25;
+      for (const nx of [-20, 20]) {
+        ctx.save();
+        ctx.shadowColor = hud.isBoosting ? '#ffbe0b' : '#38bdf8';
+        ctx.shadowBlur = hud.isBoosting ? 30 : 12;
+
+        // Outer fiery orange halo
+        ctx.fillStyle = hud.isBoosting ? 'rgba(251, 86, 7, 0.92)' : 'rgba(56, 189, 248, 0.72)';
+        ctx.beginPath();
+        ctx.arc(nx, -138, 11.5 * power * flick + (hud.isBoosting ? 6 : 2), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Electric blue plasma ring
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(nx, -138, 8.5 * power * flick + 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Blinding white-yellow hot core
+        ctx.fillStyle = '#fffbeb';
+        ctx.beginPath();
+        ctx.arc(nx, -138, 5.2 * power * flick + 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
-  private drawParticles(now: number, dtSec: number): void {
+  private drawParticles(now: number, dtSec: number, kindFilter: Particle['kind']): void {
     const ctx = this.ctx;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
+      if (p.kind !== kindFilter) continue;
       const age = now - p.bornAt;
       if (age >= p.lifeMs) {
         this.particles.splice(i, 1);
@@ -513,7 +640,8 @@ export class VehicleEffectsCanvas {
       ctx.globalAlpha = alpha;
       ctx.fillStyle = p.color;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size * (p.kind === 'smoke' ? 1 + (1 - alpha) * 1.2 : 1), 0, Math.PI * 2);
+      const grow = p.kind === 'smoke' ? 1 + (1 - alpha) * 1.45 : 1;
+      ctx.arc(p.x, p.y, p.size * grow, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -522,16 +650,14 @@ export class VehicleEffectsCanvas {
   private drawSpeedLines(dtSec: number, intensity: number, boosting: boolean): void {
     const ctx = this.ctx;
     const cx = this.width * 0.5;
-    const cy = this.height * 0.45;
+    const cy = this.height * 0.44;
     const maxR = Math.hypot(cx, cy);
 
     ctx.save();
     ctx.globalAlpha = Math.min(0.68, intensity * (boosting ? 0.65 : 0.32));
     for (const line of this.speedLines) {
       line.radius += line.speed * (0.7 + intensity * 1.45) * dtSec;
-      if (line.radius > 1.2) {
-        line.radius = 0.34 + Math.random() * 0.14;
-      }
+      if (line.radius > 1.2) line.radius = 0.34 + Math.random() * 0.14;
       const innerR = maxR * line.radius;
       const outerR = innerR + line.length * (0.45 + intensity * 0.8);
       ctx.strokeStyle = boosting ? (line.width > 2.8 ? '#ff006e' : '#ffbe0b') : line.hue;

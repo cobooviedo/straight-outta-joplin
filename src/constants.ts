@@ -8,8 +8,8 @@ export const JOPLIN_BOUNDS = {
 } as const;
 
 export const SPAWN_LOCATION = {
-  lat: 37.0842,
-  lng: -94.5133,
+  lat: 37.0846,
+  lng: -94.51342,
   heading: 180,
 } as const;
 

@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { buildFacadeImageData, buildRoofImageData, FACADE_SPECS } from './buildingTextures';
 import { JOPLIN_BOUNDS, LANDMARKS, SPAWN_LOCATION, TRAVERSAL_MODES } from './constants';
 import { clampToJoplinBounds, normalizeHeading, toRadians } from './geo';
 import type { EraMode, MapHudState, MapStyleMode, TraversalModeId } from './types';
@@ -99,7 +100,17 @@ export class JoplinMapEngine {
     const style = this.map.getStyle();
     if (!style?.layers) return;
 
-    // 1. Insert Esri World Imagery raster source underneath buildings & labels for [F] Satellite + 3D toggle
+    // 0. Register procedural realistic brick/limestone/concrete window facade patterns + roof gravel texture
+    for (const spec of FACADE_SPECS) {
+      if (!this.map.hasImage(spec.id)) {
+        this.map.addImage(spec.id, buildFacadeImageData(spec));
+      }
+    }
+    if (!this.map.hasImage('roof-gravel')) {
+      this.map.addImage('roof-gravel', buildRoofImageData());
+    }
+
+    // 1. Insert Esri World Imagery raster source underneath buildings & labels for SAT + 3D
     if (!this.map.getSource('esri-satellite')) {
       this.map.addSource('esri-satellite', {
         type: 'raster',
@@ -126,9 +137,9 @@ export class JoplinMapEngine {
             visibility: this.mapStyle === 'satellite' ? 'visible' : 'none',
           },
           paint: {
-            'raster-opacity': 0.92,
-            'raster-saturation': 0.14,
-            'raster-contrast': 0.1,
+            'raster-opacity': 1,
+            'raster-saturation': 0.16,
+            'raster-contrast': 0.14,
           },
         },
         firstExtrusionOrRoad?.id,
@@ -183,19 +194,19 @@ export class JoplinMapEngine {
         }
       }
 
-      // Tall realistic Joplin 3D buildings (1.35x scale, varied brick/limestone/concrete palette!)
+      // Tall realistic Joplin 3D buildings with varied brick/limestone/concrete window facades!
       if (layer.type === 'fill-extrusion') {
-        this.safePaint(layer.id, 'fill-extrusion-color', [
-          'match',
-          ['%', ['round', ['*', ['coalesce', ['get', 'render_height'], 7], 3.7]], 6],
-          0, '#a34b3b', // historic brick red
-          1, '#cbb591', // warm tan limestone
-          2, '#8b929a', // weathered concrete
-          3, '#b88c68', // sandstone ochre
-          4, '#735f5c', // dark slate brick
-          '#d1c2aa', // cream stucco
+        this.safePaint(layer.id, 'fill-extrusion-pattern', [
+          'step',
+          ['coalesce', ['get', 'render_height'], 5],
+          'facade-brick-red',
+          5.1, 'facade-sandstone',
+          6.5, 'facade-limestone',
+          8.5, 'facade-dark-brick',
+          11, 'facade-concrete',
+          16, 'facade-stucco',
         ]);
-        this.safePaint(layer.id, 'fill-extrusion-opacity', 0.96);
+        this.safePaint(layer.id, 'fill-extrusion-opacity', 1);
         this.safePaint(layer.id, 'fill-extrusion-height', [
           '*',
           1.35,
@@ -255,6 +266,36 @@ export class JoplinMapEngine {
           },
         },
         firstSymbol?.id,
+      );
+    }
+
+    // Thin weathered flat rooftop cap sitting right on top of extruded walls (eliminates windows on roofs!)
+    if (!this.map.getLayer('joplin-3d-roof-caps') && this.map.getSource('openmaptiles')) {
+      const firstRoadLabel = style.layers.find((l: maplibregl.LayerSpecification) => l.type === 'symbol');
+      this.map.addLayer(
+        {
+          id: 'joplin-3d-roof-caps',
+          type: 'fill-extrusion',
+          source: 'openmaptiles',
+          'source-layer': 'building',
+          minzoom: 14,
+          filter: ['!', ['has', 'hide_3d']],
+          paint: {
+            'fill-extrusion-pattern': 'roof-gravel',
+            'fill-extrusion-base': [
+              '*',
+              1.35,
+              ['max', 6, ['coalesce', ['get', 'render_height'], 8]],
+            ],
+            'fill-extrusion-height': [
+              '+',
+              0.55,
+              ['*', 1.35, ['max', 6, ['coalesce', ['get', 'render_height'], 8]]],
+            ],
+            'fill-extrusion-opacity': 1,
+          },
+        },
+        firstRoadLabel?.id,
       );
     }
 
@@ -402,10 +443,10 @@ export class JoplinMapEngine {
         this.map.setSky({
           'sky-color': '#4d7cb8',
           'horizon-color': '#f5cb8c',
-          'fog-color': '#edd0a1',
+          'fog-color': '#e8cca0',
           'sky-horizon-blend': 0.55,
-          'horizon-fog-blend': 0.72,
-          'fog-ground-blend': 0.35,
+          'horizon-fog-blend': 0.8,
+          'fog-ground-blend': 0.82,
           'atmosphere-blend': 0.9,
         });
       } else {
@@ -413,10 +454,10 @@ export class JoplinMapEngine {
         this.map.setSky({
           'sky-color': '#2577dc',
           'horizon-color': '#b7e2ff',
-          'fog-color': '#d7eefc',
+          'fog-color': '#cfe8f8',
           'sky-horizon-blend': 0.52,
-          'horizon-fog-blend': 0.72,
-          'fog-ground-blend': 0.38,
+          'horizon-fog-blend': 0.82,
+          'fog-ground-blend': 0.84,
           'atmosphere-blend': 0.9,
         });
       }

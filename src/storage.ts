@@ -1,12 +1,12 @@
 import type { EraMode, MapStyleMode, PlayerProgress, TraversalModeId } from './types';
 
-const STORAGE_KEY = 'straight-outta-joplin:progress:v3';
+const STORAGE_KEY = 'straight-outta-joplin:progress:v4';
 
 const DEFAULT_PROGRESS: PlayerProgress = {
   milesTraveled: 0,
   visitedLandmarkIds: [],
   preferredEra: '2026',
-  preferredMapStyle: 'cartoon',
+  preferredMapStyle: 'satellite',
   preferredMode: 'van',
   muted: false,
 };

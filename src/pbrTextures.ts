@@ -405,3 +405,145 @@ export function createSmokeSpriteTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Hand-crafted Route 66 Mural Park pop-art wall ("CRUISIN' INTO JOPLIN"!).
+ */
+export function createRoute66MuralTexture(variant: 'cruisin' | 'shield'): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 256);
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#0c4a6e');
+  g.addColorStop(0.45, '#f97316');
+  g.addColorStop(0.75, '#fbbf24');
+  g.addColorStop(1, '#be123c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Retro perspective highway
+  ctx.fillStyle = '#1e293b';
+  ctx.beginPath();
+  ctx.moveTo(150, 256);
+  ctx.lineTo(362, 256);
+  ctx.lineTo(286, 130);
+  ctx.lineTo(226, 130);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(253, 145, 6, 26);
+  ctx.fillRect(253, 190, 6, 36);
+
+  // Classic Route 66 shield
+  ctx.fillStyle = '#f8fafc';
+  ctx.strokeStyle = '#0a0c14';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.roundRect(variant === 'shield' ? 190 : 34, 42, 132, 138, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  const sx = variant === 'shield' ? 256 : 100;
+  ctx.fillStyle = '#0a0c14';
+  ctx.font = '900 28px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('US', sx, 84);
+  ctx.fillStyle = '#ff006e';
+  ctx.font = '900 68px "Impact", "Arial Black", sans-serif';
+  ctx.fillText('66', sx, 152);
+
+  if (variant === 'cruisin') {
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = '#0a0c14';
+    ctx.shadowBlur = 10;
+    ctx.font = '900 40px "Impact", "Arial Black", sans-serif';
+    ctx.fillText("CRUISIN' INTO", 340, 92);
+    ctx.fillStyle = '#ffbe0b';
+    ctx.font = '900 58px "Impact", "Arial Black", sans-serif';
+    ctx.fillText('JOPLIN, MO', 340, 150);
+  }
+  return finalizeSmooth(c, 1, 1, true);
+}
+
+/**
+ * Green overhead MUTCD highway/street sign blade texture.
+ */
+export function createOverheadStreetSignTexture(text: string): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 112);
+  ctx.fillStyle = '#0f6a3b';
+  ctx.fillRect(0, 0, 512, 112);
+  ctx.strokeStyle = '#f8fafc';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 496, 96);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = text.length > 16 ? '900 40px "Arial Black", sans-serif' : '900 48px "Arial Black", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text.toUpperCase(), 256, 58);
+  return finalizeSmooth(c, 1, 1, true);
+}
+
+/**
+ * Illuminated MSSU clocktower dial face texture.
+ */
+export function createClockFaceTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#fffbeb';
+  ctx.beginPath();
+  ctx.arc(64, 64, 60, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#15803d';
+  ctx.lineWidth = 8;
+  ctx.stroke();
+
+  ctx.fillStyle = '#0a0c14';
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(64 + Math.cos(a) * 46, 64 + Math.sin(a) * 46, i % 3 === 0 ? 5 : 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.strokeStyle = '#0a0c14';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(64, 64);
+  ctx.lineTo(64, 30);
+  ctx.moveTo(64, 64);
+  ctx.lineTo(92, 74);
+  ctx.stroke();
+  return finalizeSmooth(c, 1, 1, true);
+}
+
+/**
+ * Terracotta clay-tile roof texture for Historic Joplin Union Depot.
+ */
+export function createClayTileRoofTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#9c3d28';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 12) {
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fillRect(0, y, 128, 2);
+    for (let x = 0; x < 128; x += 16) {
+      ctx.fillStyle = (x + y) % 32 === 0 ? '#b64a32' : '#85311e';
+      ctx.fillRect(x + 1, y + 2, 14, 9);
+    }
+  }
+  return finalizeSmooth(c, 3, 2, true);
+}
+
+/**
+ * Animated cascading water texture for Grand Falls (Shoal Creek).
+ */
+export function createWaterfallTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.fillStyle = '#0ea5c6';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 36; i++) {
+    const x = Math.floor(hash(i * 3.1) * 124);
+    const y = Math.floor(hash(i * 7.7) * 128);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(224,242,254,0.68)' : 'rgba(56,189,248,0.55)';
+    ctx.fillRect(x, y, 4 + (i % 5), 24 + (i % 28));
+  }
+  return finalizeSmooth(c, 4, 1, true);
+}

@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SPAWN_LOCATION, TRAVERSAL_MODES } from './constants';
 import { getJoplinWorldBounds, latLngToWorld, normalizeHeading, worldToLatLng } from './geo';
+import { buildJoplinHeroLandmarks } from './joplinLandmarks';
 import { buildJoplinWorldLayout, type JoplinWorldLayout, type StuntRampDef } from './joplinWorldData';
 import { PbrParticleSystem } from './pbrParticles';
 import {
@@ -100,6 +101,7 @@ export class PbrGameEngine {
   private sidewalkMat: THREE.MeshStandardMaterial;
   private groundMat: THREE.MeshStandardMaterial;
   private neonTexCache = new Map<string, THREE.CanvasTexture>();
+  private waterfallTex: THREE.CanvasTexture | null = null;
 
   private px = 0;
   private py = 0;
@@ -434,6 +436,8 @@ export class PbrGameEngine {
         const rad = Math.min(pk.width, pk.depth) * (0.28 + (i % 3) * 0.08);
         const tx = pk.x + Math.cos(a) * rad;
         const tz = pk.z + Math.sin(a) * rad;
+        // Keep central sightlines / 26th St approach & Maiden Ln spawn camera free of blocking trees
+        if (Math.abs(tz - pk.z) < 20) continue;
         const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 4, 6), trunkMat);
         trunk.position.set(tx, 2, tz);
         trunk.castShadow = true;
@@ -462,8 +466,28 @@ export class PbrGameEngine {
       cornice.position.set(b.x, b.height + 0.4, b.z);
       this.worldRoot.add(cornice);
 
-      // Rooftop HVAC unit for authentic city skyline detail
+      // Stepped Midwest brick parapet on select downtown storefronts!
+      if (b.steppedParapet) {
+        const faceSign = b.x < 0 ? 1 : -1;
+        const stepPar = new THREE.Mesh(
+          new THREE.BoxGeometry(1.1, 2.2, b.depth * 0.56),
+          mat,
+        );
+        stepPar.position.set(b.x + faceSign * (b.width * 0.5 - 0.3), b.height + 1.6, b.z);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, b.depth * 0.6), corniceMat);
+        cap.position.set(b.x + faceSign * (b.width * 0.5 - 0.3), b.height + 2.8, b.z);
+        this.worldRoot.add(stepPar, cap);
+      }
+
+      // Stone water-table base trim band grounding the building visually
       if (b.kind !== 'house') {
+        const waterTable = new THREE.Mesh(
+          new THREE.BoxGeometry(b.width + 0.6, 1.1, b.depth + 0.6),
+          new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.85 }),
+        );
+        waterTable.position.set(b.x, 0.55, b.z);
+        this.worldRoot.add(waterTable);
+
         const hvac = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.4, 2.4), hvacMat);
         hvac.position.set(b.x + (b.id % 2 === 0 ? -3 : 3), b.height + 1.5, b.z);
         this.worldRoot.add(hvac);
@@ -498,47 +522,35 @@ export class PbrGameEngine {
       });
     }
 
-    // Iconic Era-Specific Landmarks
-    const cunn = latLngToWorld(37.0642, -94.5256);
-    if (this.era === '2026') {
-      // Rebuilt Cunningham Park glowing butterfly memorial plaza!
-      const pool = new THREE.Mesh(
-        new THREE.CylinderGeometry(11, 11, 0.35, 18),
-        new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, roughness: 0.08, clearcoat: 1.0, metalness: 0.3 }),
-      );
-      pool.position.set(cunn.x, 0.25, cunn.z);
-      const wingMat = new THREE.MeshBasicMaterial({ color: 0x00f5d4 });
-      const wL = new THREE.Mesh(new THREE.BoxGeometry(7, 11, 0.6), wingMat);
-      wL.position.set(cunn.x - 3.6, 6.2, cunn.z); wL.rotation.z = 0.34;
-      const wR = wL.clone(); wR.position.x = cunn.x + 3.6; wR.rotation.z = -0.34;
-      this.worldRoot.add(pool, wL, wR);
+    // Open gravel/asphalt parking lots with parked clearcoat cars between downtown & Rangeline buildings!
+    const lotMat = new THREE.MeshStandardMaterial({ color: 0x383c44, roughness: 0.9, metalness: 0.08 });
+    const parkedColors = [0x3b82f6, 0x94a3b8, 0xdc2626, 0xf8fafc, 0x10b981, 0xf59e0b, 0x1e293b];
+    for (let li = 0; li < this.layout.parkingLots.length; li++) {
+      const lot = this.layout.parkingLots[li];
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(lot.width, 0.12, lot.depth), lotMat);
+      pad.position.set(lot.x, 0.06, lot.z);
+      pad.receiveShadow = true;
+      this.worldRoot.add(pad);
 
-      // Route 66 Mural Park glowing neon pop wall!
-      const mural = latLngToWorld(37.0826, -94.5133);
-      const wall = new THREE.Mesh(
-        new THREE.BoxGeometry(2.4, 11, 22),
-        new THREE.MeshBasicMaterial({ map: this.getNeonTex('ROUTE 66') }),
-      );
-      wall.position.set(mural.x - 24, 5.5, mural.z + 24);
-      this.worldRoot.add(wall);
-    } else {
-      // 2010 classic park pavilion
-      const pav = new THREE.Mesh(
-        new THREE.ConeGeometry(12, 5.5, 8),
-        new THREE.MeshStandardMaterial({ color: 0x8b3a2e, roughness: 0.8 }),
-      );
-      pav.position.set(cunn.x, 6.5, cunn.z);
-      this.worldRoot.add(pav);
+      // Add 1-2 parked clearcoat cars inside nearby downtown/Rangeline lots
+      if (Math.hypot(lot.x, lot.z) < 1200 || li % 3 === 0) {
+        const carA = createAiTrafficCar(parkedColors[li % parkedColors.length]);
+        carA.position.set(lot.x - 4.5, 0.12, lot.z - 5);
+        carA.rotation.y = Math.PI / 2;
+        this.worldRoot.add(carA);
+        if (lot.depth > 28) {
+          const carB = createAiTrafficCar(parkedColors[(li + 3) % parkedColors.length]);
+          carB.position.set(lot.x + 4.5, 0.12, lot.z + 6);
+          carB.rotation.y = Math.PI / 2;
+          this.worldRoot.add(carB);
+        }
+      }
     }
 
-    // Grand Falls reflective waterfall cascade (Shoal Creek)
-    const gf = latLngToWorld(37.0378, -94.5425);
-    const fallsMat = new THREE.MeshPhysicalMaterial({ color: 0x06b6d4, roughness: 0.08, clearcoat: 1.0, metalness: 0.25 });
-    const fallsWall = new THREE.Mesh(new THREE.BoxGeometry(92, 6, 3), fallsMat);
-    fallsWall.position.set(gf.x, 3, gf.z + 18);
-    const fallsPool = new THREE.Mesh(new THREE.BoxGeometry(118, 0.3, 46), fallsMat);
-    fallsPool.position.set(gf.x, 0.16, gf.z + 36);
-    this.worldRoot.add(fallsWall, fallsPool);
+    // Hand-built iconic Joplin hero landmarks + green overhead intersection street signs!
+    const heroResult = buildJoplinHeroLandmarks(this.era, this.layout.overheadSigns);
+    this.waterfallTex = heroResult.waterfallTex;
+    this.worldRoot.add(heroResult.group);
 
     // Glowing Route 66 Stunt Ramps!
     const rampEdgeMat = new THREE.MeshBasicMaterial({ color: 0xffbe0b });
@@ -889,7 +901,10 @@ export class PbrGameEngine {
 
     this.particles.update(dtSec);
 
-    // Move shadow sun & sky cleanly with player
+    // Move shadow sun & sky cleanly with player + scroll Grand Falls waterfall!
+    if (this.waterfallTex) {
+      this.waterfallTex.offset.y += realDtSec * 0.55;
+    }
     this.skyMesh.position.set(this.px, 0, this.pz);
     this.sunDisc.position.set(this.px + 180, this.era === '2026' ? 92 : 210, this.pz + 680);
     this.sunLight.position.set(this.px + 140, this.era === '2026' ? 95 : 165, this.pz + 240);

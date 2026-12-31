@@ -31,10 +31,10 @@ export const LANDMARKS: Landmark[] = [
     shortName: 'Cunningham',
     subtitle: '26th & Maiden Ln memorial park',
     lat: 37.0642,
-    lng: -94.5256,
-    heading: 90,
+    lng: -94.52615,
+    heading: 92,
     color: '#fb5607',
-    radiusMeters: 215,
+    radiusMeters: 225,
   },
   {
     id: 'rangeline-corridor',

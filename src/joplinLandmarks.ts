@@ -24,18 +24,18 @@ export interface LandmarkBuildResult {
 export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSignDef[]): LandmarkBuildResult {
   const group = new THREE.Group();
 
-  const limestone = new THREE.MeshStandardMaterial({ color: 0xddd2be, roughness: 0.72, metalness: 0.06 });
-  const whiteStucco = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.78, metalness: 0.05 });
-  const brickRed = new THREE.MeshStandardMaterial({ color: 0x943d30, roughness: 0.82, metalness: 0.04 });
-  const steelDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.82, roughness: 0.28 });
-  const chertRock = new THREE.MeshStandardMaterial({ color: 0x8d8375, roughness: 0.92, flatShading: true });
-  const clayRoofMat = new THREE.MeshStandardMaterial({ map: createClayTileRoofTexture(), roughness: 0.72 });
+  const limestone = new THREE.MeshStandardMaterial({ color: 0xbcb3a1, roughness: 0.82, metalness: 0.04 });
+  const whiteStucco = new THREE.MeshStandardMaterial({ color: 0xd0cec6, roughness: 0.86, metalness: 0.03 });
+  const brickRed = new THREE.MeshStandardMaterial({ color: 0x763e34, roughness: 0.88, metalness: 0.03 });
+  const steelDark = new THREE.MeshStandardMaterial({ color: 0x2a2f36, metalness: 0.72, roughness: 0.42 });
+  const chertRock = new THREE.MeshStandardMaterial({ color: 0x787063, roughness: 0.95, flatShading: true });
+  const clayRoofMat = new THREE.MeshStandardMaterial({ map: createClayTileRoofTexture(), roughness: 0.82 });
   const glassBlue = new THREE.MeshPhysicalMaterial({
-    color: 0x2a6f97,
-    metalness: 0.35,
-    roughness: 0.12,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    color: 0x2c4657,
+    metalness: 0.42,
+    roughness: 0.18,
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.14,
   });
 
   // 1. ROUTE 66 MURAL PARK (7th & Main) — open corner plaza, two huge murals, classic red cruiser!
@@ -75,7 +75,7 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   const chCrown = new THREE.Mesh(new THREE.BoxGeometry(24, 3.8, 20), steelDark);
   chCrown.position.y = 29;
   // Arched ground-floor windows + warm glowing interior
-  const archGlow = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+  const archGlow = new THREE.MeshBasicMaterial({ color: 0x6e5f44 });
   for (let i = -2; i <= 2; i++) {
     const arch = new THREE.Mesh(new THREE.BoxGeometry(0.6, 5.2, 3.1), archGlow);
     arch.position.set(-15.1, 3.8, i * 4.8);
@@ -83,7 +83,7 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   }
   const chMarquee = new THREE.Mesh(
     new THREE.BoxGeometry(0.9, 3.2, 18),
-    new THREE.MeshBasicMaterial({ map: createNeonSignTexture('JOPLIN CITY HALL', '#ffbe0b', '#121725') }),
+    new THREE.MeshBasicMaterial({ map: createNeonSignTexture('JOPLIN CITY HALL', '#b08b3b', '#22262b') }),
   );
   chMarquee.position.set(-15.6, 8.8, 0);
   ch.add(chBase, chCornice, chCrown, chMarquee);
@@ -112,7 +112,7 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   }
   const depSign = new THREE.Mesh(
     new THREE.BoxGeometry(20, 2.8, 0.8),
-    new THREE.MeshBasicMaterial({ map: createNeonSignTexture('JOPLIN UNION DEPOT', '#fb5607', '#1a1414') }),
+    new THREE.MeshBasicMaterial({ map: createNeonSignTexture('JOPLIN UNION DEPOT', '#9c5234', '#262321') }),
   );
   depSign.position.set(0, 8.6, 10.6);
   dep.add(depMain, depTower, depRoof, depTowerRoof, depSign);
@@ -131,16 +131,14 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
     plaza.position.set(cunn.x, 0.18, cunn.z);
     const pool = new THREE.Mesh(
       new THREE.CylinderGeometry(11, 11, 0.42, 20),
-      new THREE.MeshPhysicalMaterial({ color: 0x0ea5e9, roughness: 0.06, clearcoat: 1.0, metalness: 0.35 }),
+      new THREE.MeshPhysicalMaterial({ color: 0x3b6573, roughness: 0.14, clearcoat: 0.85, metalness: 0.35 }),
     );
     pool.position.set(cunn.x, 0.24, cunn.z);
-    // Glowing steel butterfly arch!
-    const wingMat = new THREE.MeshPhysicalMaterial({
-      color: 0x00f5d4,
-      emissive: 0x00a896,
-      emissiveIntensity: 0.65,
-      metalness: 0.7,
-      roughness: 0.2,
+    // Brushed weathered teal-steel butterfly sculpture (no glowing neon!)
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: 0x457c7d,
+      metalness: 0.68,
+      roughness: 0.34,
     });
     const wingL = new THREE.Mesh(new THREE.BoxGeometry(7.5, 12, 0.6), wingMat);
     wingL.position.set(cunn.x - 4, 6.4, cunn.z); wingL.rotation.z = 0.36;
@@ -166,7 +164,7 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
     }
     const mSign = new THREE.Mesh(
       new THREE.BoxGeometry(26, 4.0, 0.8),
-      new THREE.MeshBasicMaterial({ map: createNeonSignTexture('MERCY HOSPITAL', '#00bbf9', '#0b1929') }),
+      new THREE.MeshBasicMaterial({ map: createNeonSignTexture('MERCY HOSPITAL', '#457b9d', '#1c2630') }),
     );
     mSign.position.set(-13.6, 41.5, 0);
     mSign.rotation.y = -Math.PI / 2;
@@ -203,7 +201,7 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
     sjWing.position.set(14, 9, 14); sjWing.castShadow = true;
     const sjSign = new THREE.Mesh(
       new THREE.BoxGeometry(28, 4.0, 0.8),
-      new THREE.MeshBasicMaterial({ map: createNeonSignTexture("ST. JOHN'S", '#ffbe0b', '#1c1917') }),
+      new THREE.MeshBasicMaterial({ map: createNeonSignTexture("ST. JOHN'S", '#9c823e', '#262420') }),
     );
     sjSign.position.set(-13.6, 39.5, 0);
     sjSign.rotation.y = -Math.PI / 2;
@@ -216,12 +214,10 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   const waterfallTex = createWaterfallTexture();
   const fallsMat = new THREE.MeshStandardMaterial({
     map: waterfallTex,
-    emissive: new THREE.Color(0x0284c7),
-    emissiveIntensity: 0.25,
-    roughness: 0.14,
-    metalness: 0.2,
+    roughness: 0.24,
+    metalness: 0.14,
   });
-  const poolMat = new THREE.MeshPhysicalMaterial({ color: 0x0891b2, roughness: 0.08, clearcoat: 1.0, metalness: 0.35 });
+  const poolMat = new THREE.MeshPhysicalMaterial({ color: 0x355c69, roughness: 0.14, clearcoat: 0.8, metalness: 0.25 });
   const ledge1 = new THREE.Mesh(new THREE.BoxGeometry(96, 3.6, 16), chertRock);
   ledge1.position.set(gf.x, 1.8, gf.z + 10);
   const ledge2 = new THREE.Mesh(new THREE.BoxGeometry(88, 6.2, 14), chertRock);
@@ -247,9 +243,9 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
   const rlX = latLngToWorld(37.0806, -94.4773).x;
   const r7 = muralPos.z;
   const pylonDefs: Array<{ z: number; xOff: number; label: string; color: string }> = [
-    { z: r7 - 40, xOff: 18, label: 'RANGELINE RD', color: '#ff006e' },
-    { z: r7 + 220, xOff: -18, label: 'NORTHPARK MALL', color: '#00f5d4' },
-    { z: r7 + 540, xOff: 18, label: 'I-44 EXIT 8', color: '#ffbe0b' },
+    { z: r7 - 40, xOff: 18, label: 'RANGELINE RD', color: '#9c3c36' },
+    { z: r7 + 220, xOff: -18, label: 'NORTHPARK MALL', color: '#3b6d75' },
+    { z: r7 + 540, xOff: 18, label: 'I-44 EXIT 8', color: '#a88438' },
   ];
   for (const pd of pylonDefs) {
     const pPost = new THREE.Mesh(new THREE.BoxGeometry(1.5, 22, 1.5), steelDark);

@@ -18,6 +18,8 @@ interface SmokeItem {
   life: number;
   maxLife: number;
   baseScale: number;
+  startOpacity: number;
+  expand: number;
 }
 
 interface SkidItem {
@@ -28,78 +30,102 @@ interface SkidItem {
 
 /**
  * Pooled Three.js particle system rendering:
- * - Bloom-lit orange metallic collision & landing sparks (with gravity + ground bounce!)
- * - Soft tire drift smoke & rocket exhaust billows
- * - Persistent fading asphalt drift skidmarks
+ * - Realistic white-amber metallic sparks (gravity + ground bounce)
+ * - Volumetric-style billowing grey-white exhaust & drift smoke puffs
+ * - Hot realistic combustion fire puffs on Rocket Boost
+ * - Fading rubber tire skidmarks on weathered asphalt
  */
 export class PbrParticleSystem {
   public readonly group = new THREE.Group();
   private readonly sparks: SparkItem[] = [];
   private readonly smokes: SmokeItem[] = [];
   private readonly skids: SkidItem[] = [];
-  private readonly sparkGeo = new THREE.BoxGeometry(0.16, 0.16, 0.42);
-  private readonly skidGeo = new THREE.PlaneGeometry(0.36, 1.35);
+  private readonly sparkGeo = new THREE.BoxGeometry(0.11, 0.11, 0.44);
+  private readonly skidGeo = new THREE.PlaneGeometry(0.36, 1.4);
   private readonly smokeTex = createSmokeSpriteTexture();
 
-  public spawnSparks(x: number, y: number, z: number, count = 18, colorHex = 0xff8c1a): void {
+  public spawnSparks(x: number, y: number, z: number, count = 18, colorHex = 0xffb866): void {
     const mat = new THREE.MeshBasicMaterial({ color: colorHex });
     for (let i = 0; i < count; i++) {
-      if (this.sparks.length > 90) {
+      if (this.sparks.length > 96) {
         const old = this.sparks.shift()!;
         this.group.remove(old.mesh);
       }
       const mesh = new THREE.Mesh(this.sparkGeo, mat);
       mesh.position.set(x, y, z);
       const angle = Math.random() * Math.PI * 2;
-      const spd = 4 + Math.random() * 14;
+      const spd = 4.5 + Math.random() * 14;
       this.group.add(mesh);
       this.sparks.push({
         mesh,
         vx: Math.cos(angle) * spd,
-        vy: 3.5 + Math.random() * 8.5,
+        vy: 3.2 + Math.random() * 8.2,
         vz: Math.sin(angle) * spd,
         life: 0,
-        maxLife: 0.38 + Math.random() * 0.35,
+        maxLife: 0.34 + Math.random() * 0.3,
       });
     }
   }
 
-  public spawnSmoke(x: number, y: number, z: number, colorHex = 0xe2e8f0, scale = 1.6): void {
-    if (this.smokes.length > 70) {
+  public spawnSmoke(
+    x: number,
+    y: number,
+    z: number,
+    colorHex = 0xc8c7c2,
+    scale = 1.9,
+    opacity = 0.56,
+    expand = 2.4,
+    maxLife = 0.85,
+  ): void {
+    if (this.smokes.length > 96) {
       const old = this.smokes.shift()!;
       this.group.remove(old.sprite);
+      old.sprite.material.dispose();
     }
     const mat = new THREE.SpriteMaterial({
       map: this.smokeTex,
       color: colorHex,
       transparent: true,
-      opacity: 0.58,
+      opacity,
       depthWrite: false,
     });
     const sprite = new THREE.Sprite(mat);
-    sprite.position.set(x, y, z);
+    sprite.position.set(
+      x + (Math.random() - 0.5) * 0.35,
+      y + (Math.random() - 0.5) * 0.25,
+      z + (Math.random() - 0.5) * 0.35,
+    );
     sprite.scale.set(scale, scale, scale);
+    sprite.material.rotation = Math.random() * Math.PI * 2;
     this.group.add(sprite);
     this.smokes.push({
       sprite,
-      vx: (Math.random() - 0.5) * 1.8,
-      vy: 1.4 + Math.random() * 1.6,
-      vz: (Math.random() - 0.5) * 1.8,
+      vx: (Math.random() - 0.5) * 2.1,
+      vy: 1.1 + Math.random() * 1.9,
+      vz: (Math.random() - 0.5) * 2.1,
       life: 0,
-      maxLife: 0.55 + Math.random() * 0.4,
+      maxLife: maxLife + Math.random() * 0.35,
       baseScale: scale,
+      startOpacity: opacity,
+      expand,
     });
   }
 
+  public spawnFirePuff(x: number, y: number, z: number, scale = 1.35): void {
+    const color = Math.random() > 0.35 ? 0xf59e42 : 0xfff0c2;
+    this.spawnSmoke(x, y, z, color, scale, 0.72, 1.35, 0.18);
+  }
+
   public spawnSkid(x: number, z: number, headingRad: number): void {
-    if (this.skids.length > 140) {
+    if (this.skids.length > 150) {
       const old = this.skids.shift()!;
       this.group.remove(old.mesh);
+      (old.mesh.material as THREE.Material).dispose();
     }
     const mat = new THREE.MeshBasicMaterial({
-      color: 0x0b0c10,
+      color: 0x161719,
       transparent: true,
-      opacity: 0.48,
+      opacity: 0.42,
       depthWrite: false,
     });
     const mesh = new THREE.Mesh(this.skidGeo, mat);
@@ -107,7 +133,7 @@ export class PbrParticleSystem {
     mesh.rotation.z = headingRad;
     mesh.position.set(x, 0.14, z);
     this.group.add(mesh);
-    this.skids.push({ mesh, life: 0, maxLife: 6.0 });
+    this.skids.push({ mesh, life: 0, maxLife: 7.5 });
   }
 
   public update(dtSec: number): void {
@@ -145,9 +171,10 @@ export class PbrParticleSystem {
       sm.sprite.position.x += sm.vx * dtSec;
       sm.sprite.position.y += sm.vy * dtSec;
       sm.sprite.position.z += sm.vz * dtSec;
-      const sc = sm.baseScale * (1 + p * 1.9);
+      sm.sprite.material.rotation += dtSec * 0.35;
+      const sc = sm.baseScale * (1 + p * sm.expand);
       sm.sprite.scale.set(sc, sc, sc);
-      sm.sprite.material.opacity = 0.56 * (1 - p);
+      sm.sprite.material.opacity = sm.startOpacity * (1 - p * p);
     }
 
     for (let i = this.skids.length - 1; i >= 0; i--) {
@@ -160,7 +187,7 @@ export class PbrParticleSystem {
         continue;
       }
       const mat = sk.mesh.material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.48 * (1 - sk.life / sk.maxLife);
+      mat.opacity = 0.42 * (1 - sk.life / sk.maxLife);
     }
   }
 }

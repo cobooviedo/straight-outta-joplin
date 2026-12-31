@@ -3,16 +3,18 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { SPAWN_LOCATION, TRAVERSAL_MODES } from './constants';
 import { getJoplinWorldBounds, latLngToWorld, normalizeHeading, worldToLatLng } from './geo';
 import { buildJoplinHeroLandmarks } from './joplinLandmarks';
 import { buildJoplinWorldLayout, type JoplinWorldLayout, type StuntRampDef } from './joplinWorldData';
 import { PbrParticleSystem } from './pbrParticles';
 import {
+  createCloudTexture,
   createFacadePbrMaps,
+  createGroundTexture,
   createNeonSignTexture,
   createSidewalkTexture,
-  createSunsetSkyTexture,
   createWetRoadPbrMaps,
 } from './pbrTextures';
 import { createAiTrafficCar, createPedestrian, createPlayerRig, type PlayerRig } from './pbrVehicles';
@@ -79,11 +81,10 @@ export class PbrGameEngine {
 
   private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
-  private readonly skyMat: THREE.MeshBasicMaterial;
-  private readonly skyMesh: THREE.Mesh;
-  private readonly skyTex2026: THREE.CanvasTexture;
-  private readonly skyTex2010: THREE.CanvasTexture;
-  private readonly sunDisc: THREE.Mesh;
+  private readonly sky: Sky;
+  private readonly cloudGroup = new THREE.Group();
+  private readonly cloudMats: THREE.SpriteMaterial[] = [];
+  private readonly sunVec = new THREE.Vector3();
 
   private readonly worldRoot = new THREE.Group();
   private readonly aiRoot = new THREE.Group();
@@ -151,59 +152,68 @@ export class PbrGameEngine {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 0.48;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = 'pbr-canvas';
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(62, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.3, 1800);
+    this.camera = new THREE.PerspectiveCamera(62, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), 0.3, 2200);
 
-    // Post-processing: RenderPass -> subtle UnrealBloomPass -> OutputPass!
+    // Post-processing: RenderPass -> ultra-subtle UnrealBloomPass (ONLY headlights/flames, zero building glow!) -> OutputPass
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(window.innerWidth, window.innerHeight),
-      0.2, // crisp atmospheric bloom without washing out neon text or boost flames
-      0.28,
-      0.9,
+      0.08,
+      0.2,
+      1.6,
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
 
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
 
-    // Sky dome + glowing low sunset sun disc
-    this.skyTex2026 = createSunsetSkyTexture('2026');
-    this.skyTex2010 = createSunsetSkyTexture('2010');
-    this.skyMat = new THREE.MeshBasicMaterial({
-      map: this.skyTex2026,
-      side: THREE.BackSide,
-      fog: false,
-      depthWrite: false,
-    });
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(1200, 24, 16), this.skyMat);
-    this.scene.add(this.skyMesh);
+    // Three.js physical atmospheric Sky shader (zero purple synthwave!)
+    this.sky = new Sky();
+    this.sky.scale.setScalar(1800);
+    this.scene.add(this.sky);
 
-    this.sunDisc = new THREE.Mesh(
-      new THREE.SphereGeometry(42, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffd27d, fog: false }),
-    );
-    this.sunDisc.position.set(220, 120, 680);
-    this.scene.add(this.sunDisc);
+    // Soft drifting volumetric-style Missouri cloud layer
+    const cloudTex = createCloudTexture();
+    for (let i = 0; i < 24; i++) {
+      const mat = new THREE.SpriteMaterial({
+        map: cloudTex,
+        color: 0xf4f4f0,
+        transparent: true,
+        opacity: 0.42,
+        fog: false,
+        depthWrite: false,
+      });
+      this.cloudMats.push(mat);
+      const sp = new THREE.Sprite(mat);
+      const ang = (i / 24) * Math.PI * 2 + (i % 3) * 0.25;
+      const dist = 360 + (i % 4) * 140;
+      const height = 135 + (i % 5) * 32;
+      sp.position.set(Math.cos(ang) * dist, height, Math.sin(ang) * dist);
+      const sc = 170 + (i % 4) * 65;
+      sp.scale.set(sc * 1.9, sc * 0.65, 1);
+      this.cloudGroup.add(sp);
+    }
+    this.scene.add(this.cloudGroup);
 
-    // Golden-hour key directional sun + cool indigo/warm bounce hemisphere light
-    this.hemiLight = new THREE.HemisphereLight(0x8aa7d6, 0x6b4b38, 0.92);
+    // Realistic Missouri daylight directional sun + cool sky/earth hemisphere bounce
+    this.hemiLight = new THREE.HemisphereLight(0x9ec0e6, 0x625747, 0.85);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffa756, 2.25);
-    this.sunLight.position.set(160, 105, 280);
+    this.sunLight = new THREE.DirectionalLight(0xfff1dc, 2.55);
+    this.sunLight.position.set(180, 140, 260);
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 560;
-    const d = 135;
+    this.sunLight.shadow.camera.far = 600;
+    const d = 145;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -212,50 +222,51 @@ export class PbrGameEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Wet-road PBR material (glossy rain puddles reflect sunset & neon!)
+    // Weathered, cracked Missouri grey-charcoal asphalt PBR material
     const roadMaps = createWetRoadPbrMaps();
     this.roadMat = new THREE.MeshStandardMaterial({
       map: roadMaps.map,
       roughnessMap: roadMaps.roughnessMap,
       bumpMap: roadMaps.bumpMap,
-      bumpScale: 0.08,
-      metalness: 0.24,
-      roughness: 0.95,
+      bumpScale: 0.12,
+      metalness: 0.08,
+      roughness: 1.0,
     });
 
     this.sidewalkMat = new THREE.MeshStandardMaterial({
       map: createSidewalkTexture(),
-      roughness: 0.85,
-      metalness: 0.05,
-    });
-
-    this.groundMat = new THREE.MeshStandardMaterial({
-      color: 0x35403a,
-      roughness: 0.92,
+      roughness: 0.9,
       metalness: 0.02,
     });
 
-    // 6 distinct multi-story PBR facade materials with warm glowing dusk windows!
+    this.groundMat = new THREE.MeshStandardMaterial({
+      map: createGroundTexture(),
+      color: 0xbcbab0,
+      roughness: 0.96,
+      metalness: 0.01,
+    });
+
+    // 6 desaturated, weathered Midwest PBR facade materials with ground grime & dark reflective glass!
     const specs: Array<[string, string, string, number, number, boolean]> = [
-      ['#8f4032', '#732f24', '#c9baa6', 4, 4, false], // historic red brick
-      ['#bfa988', '#a89272', '#ded2be', 3, 4, false], // Midwest limestone
-      ['#78808a', '#646c75', '#adb4bd', 2, 4, true],  // modern glass concrete
-      ['#aa7e58', '#906845', '#d4c3aa', 4, 4, false], // warm sandstone
-      ['#524340', '#423533', '#8c817c', 4, 4, false], // dark loft brick
-      ['#cbbda8', '#b5a791', '#eae2d3', 3, 4, false], // cream stucco
+      ['#78483d', '#633a31', '#a49b8c', 4, 4, false], // weathered red brick
+      ['#9e9381', '#8a7f6f', '#b8b0a1', 3, 4, false], // aged Midwest limestone
+      ['#697078', '#585f66', '#8d9399', 2, 4, true],  // concrete commercial glass
+      ['#8a7056', '#755e47', '#aba08e', 4, 4, false], // muted sandstone
+      ['#4a423e', '#3c3532', '#756f6a', 4, 4, false], // dark soot loft brick
+      ['#afa698', '#9c9385', '#c8c1b4', 3, 4, false], // weathered cream stucco
     ];
     this.facadeMats = specs.map(([base, alt, trim, cols, rows, modern], idx) => {
       const m = createFacadePbrMaps(base, alt, trim, cols, rows, idx * 17 + 3, modern);
       return new THREE.MeshStandardMaterial({
         map: m.map,
         emissiveMap: m.emissiveMap,
-        emissive: new THREE.Color(0xffbe6b),
-        emissiveIntensity: 0.65,
+        emissive: new THREE.Color(0xcfa368),
+        emissiveIntensity: 0.22,
         bumpMap: m.bumpMap,
-        bumpScale: 0.14,
+        bumpScale: 0.16,
         roughnessMap: m.roughnessMap,
         roughness: 1.0,
-        metalness: modern ? 0.32 : 0.08,
+        metalness: modern ? 0.24 : 0.05,
       });
     });
 
@@ -287,51 +298,78 @@ export class PbrGameEngine {
   }
 
   private bakeSkyEnvironment(): void {
+    // Clamp the PMREM IBL source to a realistic soft daylight sky sphere instead of raw HDR Sky
+    // so white limestone/stucco/paint never blow out into nuclear white glow!
     const envScene = new THREE.Scene();
-    const sphere = new THREE.Mesh(
+    const is2026 = this.era === '2026';
+    const envDome = new THREE.Mesh(
       new THREE.SphereGeometry(20, 16, 12),
       new THREE.MeshBasicMaterial({
-        map: this.era === '2026' ? this.skyTex2026 : this.skyTex2010,
+        color: is2026 ? 0x9bb2c9 : 0x8e9699,
         side: THREE.BackSide,
       }),
     );
-    envScene.add(sphere);
-    const rt = this.pmrem.fromScene(envScene, 0.02);
+    const groundHalf = new THREE.Mesh(
+      new THREE.SphereGeometry(19.5, 16, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+      new THREE.MeshBasicMaterial({
+        color: is2026 ? 0x5c574b : 0x4c4a42,
+        side: THREE.BackSide,
+      }),
+    );
+    envScene.add(envDome, groundHalf);
+    const rt = this.pmrem.fromScene(envScene, 0.04);
     if (this.scene.environment) this.scene.environment.dispose();
     this.scene.environment = rt.texture;
   }
 
   private applyEraLighting(): void {
     const is2026 = this.era === '2026';
-    this.skyMat.map = is2026 ? this.skyTex2026 : this.skyTex2010;
-    this.skyMat.needsUpdate = true;
+    const u = this.sky.material.uniforms;
 
     if (is2026) {
-      // Dramatic Golden-Hour Sunset!
-      this.scene.fog = new THREE.FogExp2(0x6b3f52, 0.0022);
-      this.sunLight.color.setHex(0xff9f45);
-      this.sunLight.intensity = 2.4;
-      this.hemiLight.color.setHex(0x88a4dc);
-      this.hemiLight.groundColor.setHex(0x614232);
-      this.hemiLight.intensity = 0.86;
-      this.bloomPass.strength = 0.22;
-      this.sunDisc.position.set(160, 88, 680);
-      (this.sunDisc.material as THREE.MeshBasicMaterial).color.setHex(0xffd27d);
-      this.groundMat.color.setHex(0x28322c);
-      for (const fm of this.facadeMats) fm.emissiveIntensity = 0.78;
+      // Crisp, realistic Midwest late-afternoon daylight!
+      u.turbidity.value = 4.6;
+      u.rayleigh.value = 1.65;
+      u.mieCoefficient.value = 0.004;
+      u.mieDirectionalG.value = 0.8;
+      const phi = THREE.MathUtils.degToRad(90 - 24);
+      const theta = THREE.MathUtils.degToRad(215);
+      this.sunVec.setFromSphericalCoords(1, phi, theta);
+      u.sunPosition.value.copy(this.sunVec);
+
+      this.renderer.toneMappingExposure = 0.48;
+      this.scene.fog = new THREE.FogExp2(0xc4d0dc, 0.00145);
+      this.sunLight.color.setHex(0xfff0d6);
+      this.sunLight.intensity = 2.0;
+      this.hemiLight.color.setHex(0x9ec0e6);
+      this.hemiLight.groundColor.setHex(0x63594a);
+      this.hemiLight.intensity = 0.65;
+      this.bloomPass.strength = 0.08;
+      this.groundMat.color.setHex(0xaea99c);
+      for (const fm of this.facadeMats) fm.emissiveIntensity = 0.18;
+      for (const cm of this.cloudMats) { cm.color.setHex(0xe8e9e5); cm.opacity = 0.36; }
     } else {
-      // Nostalgic warm 2010 late-afternoon sunlight
-      this.scene.fog = new THREE.FogExp2(0xd6b084, 0.0018);
-      this.sunLight.color.setHex(0xffd89c);
-      this.sunLight.intensity = 1.95;
-      this.hemiLight.color.setHex(0xc8dcf5);
-      this.hemiLight.groundColor.setHex(0x705d42);
-      this.hemiLight.intensity = 0.96;
-      this.bloomPass.strength = 0.22;
-      this.sunDisc.position.set(280, 210, 620);
-      (this.sunDisc.material as THREE.MeshBasicMaterial).color.setHex(0xfff0c2);
-      this.groundMat.color.setHex(0x47523e);
-      for (const fm of this.facadeMats) fm.emissiveIntensity = 0.32;
+      // Moody, overcast/humid pre-storm 2010 Missouri afternoon (muted grey-amber, NOT purple!)
+      u.turbidity.value = 9.0;
+      u.rayleigh.value = 1.05;
+      u.mieCoefficient.value = 0.009;
+      u.mieDirectionalG.value = 0.72;
+      const phi = THREE.MathUtils.degToRad(90 - 20);
+      const theta = THREE.MathUtils.degToRad(225);
+      this.sunVec.setFromSphericalCoords(1, phi, theta);
+      u.sunPosition.value.copy(this.sunVec);
+
+      this.renderer.toneMappingExposure = 0.5;
+      this.scene.fog = new THREE.FogExp2(0xa6a9a2, 0.0021);
+      this.sunLight.color.setHex(0xd6ccba);
+      this.sunLight.intensity = 1.1;
+      this.hemiLight.color.setHex(0x9ea6a8);
+      this.hemiLight.groundColor.setHex(0x524e44);
+      this.hemiLight.intensity = 0.72;
+      this.bloomPass.strength = 0.06;
+      this.groundMat.color.setHex(0x969589);
+      for (const fm of this.facadeMats) fm.emissiveIntensity = 0.14;
+      for (const cm of this.cloudMats) { cm.color.setHex(0xc4c7c2); cm.opacity = 0.62; }
     }
     this.bakeSkyEnvironment();
   }
@@ -339,7 +377,7 @@ export class PbrGameEngine {
   private getNeonTex(label: string): THREE.CanvasTexture {
     const cached = this.neonTexCache.get(label);
     if (cached) return cached;
-    const palette = ['#ff006e', '#00f5d4', '#ffbe0b', '#fb5607', '#38bdf8'];
+    const palette = ['#9c3c36', '#3b6d75', '#a88438', '#8c5236', '#4a6b85'];
     const color = palette[label.length % palette.length];
     const tex = createNeonSignTexture(label, color);
     this.neonTexCache.set(label, tex);
@@ -357,101 +395,220 @@ export class PbrGameEngine {
     ground.receiveShadow = true;
     this.worldRoot.add(ground);
 
-    // Wet reflective roads + raised sidewalks + streetlights
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a303c, metalness: 0.78, roughness: 0.32 });
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe49e });
+    // Weathered grey-charcoal roads + raised concrete curbs + sidewalks + grass verges + storm drains
+    // + streetlights + wooden utility poles with sagging power lines + fire hydrants!
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x54595e, metalness: 0.58, roughness: 0.52 });
+    const woodPoleMat = new THREE.MeshStandardMaterial({ color: 0x4f3d2d, roughness: 0.94, metalness: 0.02 });
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x1c1d1f, transparent: true, opacity: 0.72 });
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x9b9b94, roughness: 0.92, metalness: 0.02 });
+    const vergeMat = new THREE.MeshStandardMaterial({ color: 0x505a3c, roughness: 0.95 });
+    const drainMat = new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.85, metalness: 0.45 });
+    const hydrantMat = new THREE.MeshStandardMaterial({ color: 0x8f2d28, roughness: 0.68, metalness: 0.32 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xf4e3c1 });
     const poolMat = new THREE.MeshBasicMaterial({
-      color: 0xffb347,
+      color: 0xe6cda0,
       transparent: true,
-      opacity: 0.14,
+      opacity: 0.04,
       depthWrite: false,
     });
 
     for (const r of this.layout.roads) {
-      // Raised sidewalk apron underneath road
-      const swGeo = new THREE.PlaneGeometry(r.width + 8.5, r.length + 14);
-      const swMat = this.sidewalkMat.clone();
-      swMat.map = this.sidewalkMat.map;
-      const sw = new THREE.Mesh(swGeo, this.sidewalkMat);
+      const rotZ = Math.atan2(r.dirX, r.dirZ);
+      const midX = (r.startX + r.endX) * 0.5;
+      const midZ = (r.startZ + r.endZ) * 0.5;
+      const perpX = -r.dirZ;
+      const perpZ = r.dirX;
+
+      // Grass verge apron extending out toward buildings
+      const verge = new THREE.Mesh(new THREE.PlaneGeometry(r.width + 18, r.length + 18), vergeMat);
+      verge.rotation.x = -Math.PI / 2;
+      verge.rotation.z = rotZ;
+      verge.position.set(midX, 0.02, midZ);
+      verge.receiveShadow = true;
+      this.worldRoot.add(verge);
+
+      // Weathered concrete sidewalk apron
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(r.width + 8.8, r.length + 14), this.sidewalkMat);
       sw.rotation.x = -Math.PI / 2;
-      sw.rotation.z = Math.atan2(r.dirX, r.dirZ);
-      sw.position.set((r.startX + r.endX) * 0.5, 0.03, (r.startZ + r.endZ) * 0.5);
+      sw.rotation.z = rotZ;
+      sw.position.set(midX, 0.04, midZ);
       sw.receiveShadow = true;
       this.worldRoot.add(sw);
 
-      // Wet reflective asphalt ribbon
+      // Raised concrete curbs along both edges of arterials
+      if (r.isArterial) {
+        for (const side of [-1, 1]) {
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, r.length + 8), curbMat);
+          curb.rotation.y = rotZ;
+          curb.position.set(midX + perpX * side * (r.width * 0.5 + 0.22), 0.14, midZ + perpZ * side * (r.width * 0.5 + 0.22));
+          curb.receiveShadow = true;
+          this.worldRoot.add(curb);
+        }
+      }
+
+      // Weathered cracked asphalt road surface
       const roadGeo = new THREE.PlaneGeometry(r.width, r.length + r.width * 0.5);
       const uvs = roadGeo.attributes.uv;
       const rep = Math.max(1, r.length / 18);
       for (let i = 0; i < uvs.count; i++) uvs.setY(i, uvs.getY(i) * rep);
       const road = new THREE.Mesh(roadGeo, this.roadMat);
       road.rotation.x = -Math.PI / 2;
-      road.rotation.z = Math.atan2(r.dirX, r.dirZ);
-      road.position.set((r.startX + r.endX) * 0.5, 0.08 + (r.isArterial ? 0.02 : 0), (r.startZ + r.endZ) * 0.5);
+      road.rotation.z = rotZ;
+      road.position.set(midX, 0.08 + (r.isArterial ? 0.02 : 0), midZ);
       road.receiveShadow = true;
       this.worldRoot.add(road);
 
-      // Working streetlights with warm ground light pools along Main St, 7th St, and Rangeline
+      // Streetlights, fire hydrants & storm drains along Main St, 7th St, and Rangeline
       if (r.name === 'Main St' || r.name.includes('7th St') || r.name === 'Rangeline Rd') {
         const step = 62;
-        const perpX = -r.dirZ;
-        const perpZ = r.dirX;
-        const startOffset = r.name === 'Main St' ? -360 : -450;
-        const endOffset = r.name === 'Main St' ? 560 : 450;
-        for (let d = startOffset; d <= endOffset; d += step) {
-          const t = r.length * 0.5 + d;
-          if (t < 20 || t > r.length - 20) continue;
+        for (let t = 30; t < r.length - 30; t += step) {
           const bx = r.startX + r.dirX * t;
           const bz = r.startZ + r.dirZ * t;
-          if (Math.hypot(bx, bz) > 1650 && r.name !== 'Rangeline Rd') continue;
+          if (Math.hypot(bx, bz) > 1550 && r.name !== 'Rangeline Rd') continue;
           for (const side of [-1, 1]) {
             const lx = bx + perpX * side * (r.width * 0.5 + 2.2);
             const lz = bz + perpZ * side * (r.width * 0.5 + 2.2);
-            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 8.2, 6), poleMat);
+            const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 8.2, 6), poleMat);
             pole.position.set(lx, 4.1, lz);
-            const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 0.16), poleMat);
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.14, 0.14), poleMat);
             arm.position.set(lx - perpX * side * 1.1, 8.1, lz - perpZ * side * 1.1);
-            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), bulbMat);
-            bulb.position.set(lx - perpX * side * 2.1, 7.95, lz - perpZ * side * 2.1);
-            const pool = new THREE.Mesh(new THREE.CircleGeometry(7.5, 14), poolMat);
+            const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), bulbMat);
+            bulb.position.set(lx - perpX * side * 2.1, 7.98, lz - perpZ * side * 2.1);
+            const pool = new THREE.Mesh(new THREE.CircleGeometry(6.2, 12), poolMat);
             pool.rotation.x = -Math.PI / 2;
-            pool.position.set(lx - perpX * side * 2.8, 0.13, lz - perpZ * side * 2.8);
+            pool.position.set(lx - perpX * side * 2.6, 0.12, lz - perpZ * side * 2.6);
             this.worldRoot.add(pole, arm, bulb, pool);
+
+            // Storm drain grate recessed along the curb gutter
+            if (Math.round(t / step) % 2 === 0) {
+              const grate = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.04, 1.35), drainMat);
+              grate.rotation.y = rotZ;
+              grate.position.set(bx + perpX * side * (r.width * 0.5 - 0.55), 0.11, bz + perpZ * side * (r.width * 0.5 - 0.55));
+              this.worldRoot.add(grate);
+            }
           }
+
+          // Chipped red cast-iron fire hydrant on alternating curbs
+          if (Math.round(t / step) % 2 === 1) {
+            const hs = Math.round(t / step) % 4 === 1 ? 1 : -1;
+            const hx = bx + perpX * hs * (r.width * 0.5 + 1.45);
+            const hz = bz + perpZ * hs * (r.width * 0.5 + 1.45);
+            const hyd = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.95, 7), hydrantMat);
+            hyd.position.set(hx, 0.52, hz);
+            hyd.castShadow = true;
+            const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.18, 7), hydrantMat);
+            cap.position.set(hx, 1.04, hz);
+            this.worldRoot.add(hyd, cap);
+          }
+        }
+      }
+
+      // Wooden utility poles + sagging catenary power lines along Main St, 7th St, and 20th St!
+      if (r.name === 'Main St' || r.name.includes('7th St') || r.name === '20th St') {
+        const uStep = 56;
+        const side = r.name === 'Main St' ? 1 : -1;
+        let prevTop: THREE.Vector3 | null = null;
+        for (let t = 30; t < r.length - 30; t += uStep) {
+          const px = r.startX + r.dirX * t + perpX * side * (r.width * 0.5 + 3.8);
+          const pz = r.startZ + r.dirZ * t + perpZ * side * (r.width * 0.5 + 3.8);
+          if (Math.hypot(px, pz) > 1550) { prevTop = null; continue; }
+
+          const uPole = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 11.2, 6), woodPoleMat);
+          uPole.position.set(px, 5.6, pz);
+          uPole.castShadow = true;
+          const cross = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 3.0), woodPoleMat);
+          cross.rotation.y = rotZ + Math.PI / 2;
+          cross.position.set(px, 10.3, pz);
+          this.worldRoot.add(uPole, cross);
+
+          const curTop = new THREE.Vector3(px, 10.3, pz);
+          if (prevTop && prevTop.distanceTo(curTop) < uStep * 1.4) {
+            for (const off of [-1.05, 0, 1.05]) {
+              const a = new THREE.Vector3(prevTop.x + perpX * off, prevTop.y, prevTop.z + perpZ * off);
+              const b = new THREE.Vector3(curTop.x + perpX * off, curTop.y, curTop.z + perpZ * off);
+              const mid = new THREE.Vector3((a.x + b.x) * 0.5, a.y - 1.5, (a.z + b.z) * 0.5);
+              const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+              const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(curve.getPoints(8)), wireMat);
+              this.worldRoot.add(line);
+            }
+          }
+          prevTop = curTop;
         }
       }
     }
 
-    // Parks + lush trees
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x3b6e39, roughness: 0.92 });
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.9 });
-    const foliageMat = new THREE.MeshStandardMaterial({ color: 0x2f6b32, roughness: 0.85, flatShading: true });
+    // Parks + dense natural Missouri oak/maple tree lines (3 realistic muted foliage tones!)
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x4b5c3c, roughness: 0.95 });
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4d3a2b, roughness: 0.94 });
+    const foliageMats = [
+      new THREE.MeshStandardMaterial({ color: 0x3f5734, roughness: 0.9, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x4c6139, roughness: 0.9, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: 0x5d5a34, roughness: 0.92, flatShading: true }), // muted late-summer oak/maple tint
+    ];
     for (const pk of this.layout.parks) {
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(pk.width, 0.14, pk.depth), grassMat);
-      pad.position.set(pk.x, 0.07, pk.z);
+      // Lower park grass pad top cleanly to y=0.055 so crossing asphalt roads (y=0.10) are NEVER buried!
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(pk.width, 0.08, pk.depth), grassMat);
+      pad.position.set(pk.x, 0.015, pk.z);
       pad.receiveShadow = true;
       this.worldRoot.add(pad);
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * Math.PI * 2;
-        const rad = Math.min(pk.width, pk.depth) * (0.28 + (i % 3) * 0.08);
+      // Skip automatic ring trees inside Route 66 Mural Park so the mural wall stays unobstructed!
+      if (pk.name === 'Route 66 Mural Park') continue;
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        const rad = Math.min(pk.width, pk.depth) * (0.28 + (i % 3) * 0.09);
         const tx = pk.x + Math.cos(a) * rad;
         const tz = pk.z + Math.sin(a) * rad;
         // Keep central sightlines / 26th St approach & Maiden Ln spawn camera free of blocking trees
         if (Math.abs(tz - pk.z) < 20) continue;
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 4, 6), trunkMat);
-        trunk.position.set(tx, 2, tz);
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.52, 4.4, 6), trunkMat);
+        trunk.position.set(tx, 2.2, tz);
         trunk.castShadow = true;
-        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(3.4 + (i % 2) * 0.9, 0), foliageMat);
-        crown.position.set(tx, 6.2, tz);
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(3.8 + (i % 3) * 1.1, 0), foliageMats[i % foliageMats.length]);
+        crown.position.set(tx, 6.6 + (i % 2) * 0.8, tz);
         crown.castShadow = true;
         this.worldRoot.add(trunk, crown);
       }
     }
 
-    // Multi-part PBR storefronts (cornices, awnings, rooftop HVAC units, glowing neon signs!)
-    const corniceMat = new THREE.MeshStandardMaterial({ color: 0x323740, roughness: 0.72, metalness: 0.18 });
-    const hvacMat = new THREE.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.55, metalness: 0.6 });
-    const awningColors = [0xff006e, 0x00bbf9, 0xfb5607, 0x22c55e, 0xffbe0b];
+    // Horizon Ozark oak/maple tree belts framing the outer city so you never see an empty flat void!
+    const rings = [
+      { cx: 0, cz: 0, rad: 490, count: 44 },
+      { cx: 0, cz: 0, rad: 780, count: 52 },
+      { cx: latLngToWorld(37.0642, -94.5256).x, cz: latLngToWorld(37.0642, -94.5256).z, rad: 210, count: 28 },
+    ];
+    for (let ri = 0; ri < rings.length; ri++) {
+      const rg = rings[ri];
+      for (let i = 0; i < rg.count; i++) {
+        const a = (i / rg.count) * Math.PI * 2 + ri * 0.35;
+        const rr = rg.rad + ((i * 37) % 45) - 22;
+        const tx = rg.cx + Math.cos(a) * rr;
+        const tz = rg.cz + Math.sin(a) * rr;
+        // Avoid placing horizon trees directly on major roads
+        let onRoad = false;
+        for (const r of this.layout.roads) {
+          const rx = r.endX - r.startX;
+          const rz = r.endZ - r.startZ;
+          const lenSq = rx * rx + rz * rz;
+          const t = Math.max(0, Math.min(1, ((tx - r.startX) * rx + (tz - r.startZ) * rz) / lenSq));
+          if (Math.hypot(tx - (r.startX + t * rx), tz - (r.startZ + t * rz)) < r.width * 0.65 + 6) {
+            onRoad = true;
+            break;
+          }
+        }
+        if (onRoad) continue;
+        const h = 7.5 + (i % 4) * 2.2;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.72, h * 0.55, 5), trunkMat);
+        trunk.position.set(tx, h * 0.275, tz);
+        const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(4.8 + (i % 3) * 1.6, 0), foliageMats[(i + ri) % foliageMats.length]);
+        crown.position.set(tx, h * 0.75, tz);
+        this.worldRoot.add(trunk, crown);
+      }
+    }
+
+    // Multi-part PBR storefronts (cornices, weathered awnings, rooftop HVAC units, muted signage!)
+    const corniceMat = new THREE.MeshStandardMaterial({ color: 0x3b3d40, roughness: 0.84, metalness: 0.1 });
+    const hvacMat = new THREE.MeshStandardMaterial({ color: 0x7a7f84, roughness: 0.65, metalness: 0.5 });
+    const awningColors = [0x6e3430, 0x344d5e, 0x3e5740, 0x8a6f35, 0x5c463b];
 
     for (const b of this.layout.buildings) {
       const mat = this.facadeMats[b.facadeIdx % this.facadeMats.length];
@@ -522,9 +679,11 @@ export class PbrGameEngine {
       });
     }
 
-    // Open gravel/asphalt parking lots with parked clearcoat cars between downtown & Rangeline buildings!
-    const lotMat = new THREE.MeshStandardMaterial({ color: 0x383c44, roughness: 0.9, metalness: 0.08 });
-    const parkedColors = [0x3b82f6, 0x94a3b8, 0xdc2626, 0xf8fafc, 0x10b981, 0xf59e0b, 0x1e293b];
+    // Open gravel/asphalt parking lots with parked cars & alley dumpsters!
+    const lotMat = new THREE.MeshStandardMaterial({ color: 0x56585c, roughness: 0.94, metalness: 0.03 });
+    const dumpsterMat = new THREE.MeshStandardMaterial({ color: 0x394a3c, roughness: 0.82, metalness: 0.45 });
+    const lidMat = new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.88, metalness: 0.15 });
+    const parkedColors = [0x6e7378, 0x3c4a5c, 0x73322e, 0xc7c3b8, 0x3f5243, 0x877b62, 0x2d3033];
     for (let li = 0; li < this.layout.parkingLots.length; li++) {
       const lot = this.layout.parkingLots[li];
       const pad = new THREE.Mesh(new THREE.BoxGeometry(lot.width, 0.12, lot.depth), lotMat);
@@ -532,7 +691,17 @@ export class PbrGameEngine {
       pad.receiveShadow = true;
       this.worldRoot.add(pad);
 
-      // Add 1-2 parked clearcoat cars inside nearby downtown/Rangeline lots
+      // Alley dumpster tucked along back corner of parking lots
+      if (li % 2 === 0) {
+        const dump = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.45, 1.5), dumpsterMat);
+        dump.position.set(lot.x + (lot.x < 0 ? -lot.width * 0.36 : lot.width * 0.36), 0.78, lot.z + lot.depth * 0.34);
+        dump.castShadow = true;
+        const lid = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.14, 1.6), lidMat);
+        lid.position.set(dump.position.x, 1.56, dump.position.z);
+        this.worldRoot.add(dump, lid);
+      }
+
+      // Add 1-2 parked Midwest cars inside nearby downtown/Rangeline lots
       if (Math.hypot(lot.x, lot.z) < 1200 || li % 3 === 0) {
         const carA = createAiTrafficCar(parkedColors[li % parkedColors.length]);
         carA.position.set(lot.x - 4.5, 0.12, lot.z - 5);
@@ -552,8 +721,8 @@ export class PbrGameEngine {
     this.waterfallTex = heroResult.waterfallTex;
     this.worldRoot.add(heroResult.group);
 
-    // Glowing Route 66 Stunt Ramps!
-    const rampEdgeMat = new THREE.MeshBasicMaterial({ color: 0xffbe0b });
+    // Weathered Route 66 Stunt Ramps (muted industrial steel + painted yellow hazard lip)
+    const rampEdgeMat = new THREE.MeshStandardMaterial({ color: 0xc29c3a, roughness: 0.68, metalness: 0.25 });
     for (const rp of this.ramps) {
       const rampGroup = new THREE.Group();
       rampGroup.position.set(rp.x, 0.08, rp.z);
@@ -568,20 +737,20 @@ export class PbrGameEngine {
       geo.translate(-rp.width * 0.5, 0, rp.length * 0.5);
       const body = new THREE.Mesh(
         geo,
-        new THREE.MeshPhysicalMaterial({ color: 0x1e293b, roughness: 0.35, clearcoat: 1.0 }),
+        new THREE.MeshStandardMaterial({ color: 0x3b4046, roughness: 0.72, metalness: 0.35 }),
       );
       body.castShadow = true;
       const lipGlow = new THREE.Mesh(new THREE.BoxGeometry(rp.width + 0.4, 0.35, 0.7), rampEdgeMat);
       lipGlow.position.set(0, rp.height, -rp.length * 0.5 + 0.4);
-      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, rp.length), new THREE.MeshBasicMaterial({ color: 0xff006e }));
+      const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, rp.length), new THREE.MeshStandardMaterial({ color: 0x8c3a32, roughness: 0.75 }));
       sideL.position.set(-rp.width * 0.5, 0.45, 0);
       const sideR = sideL.clone(); sideR.position.x = rp.width * 0.5;
       rampGroup.add(body, lipGlow, sideL, sideR);
       this.worldRoot.add(rampGroup);
     }
 
-    // Downtown overhead glowing MAIN ST arch
-    const archMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.85, roughness: 0.25 });
+    // Downtown overhead steel MAIN ST arch
+    const archMat = new THREE.MeshStandardMaterial({ color: 0x2c3036, metalness: 0.65, roughness: 0.48 });
     const postL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 11.5, 1.1), archMat);
     postL.position.set(-12.5, 5.75, 42);
     const postR = postL.clone(); postR.position.x = 12.5;
@@ -596,7 +765,8 @@ export class PbrGameEngine {
   private spawnTraffic(): void {
     this.aiRoot.clear();
     this.aiCars = [];
-    const colors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981, 0xec4899, 0x8b5cf6, 0xe2e8f0, 0x06b6d4];
+    // Realistic Missouri daily-driver paint palette
+    const colors = [0x78322c, 0x3b4d63, 0x998e75, 0x3f5242, 0x5c5e62, 0xc9c6bc, 0x2d3035, 0x4f6473];
     const r7 = latLngToWorld(37.0826, -94.5133).z;
     const rlX = latLngToWorld(37.0806, -94.4773).x;
 
@@ -636,8 +806,8 @@ export class PbrGameEngine {
   private spawnPedestrians(): void {
     this.npcRoot.clear();
     this.npcs = [];
-    const shirts = [0xff006e, 0x38bdf8, 0xffbe0b, 0x22c55e, 0xa855f7, 0xf97316, 0xf8fafc];
-    const pants = [0x1e293b, 0x334155, 0x1d4ed8, 0x44403c];
+    const shirts = [0x6e3a36, 0x3b4f63, 0x8a7542, 0x425742, 0x5c534c, 0x7a4e33, 0xaca89e];
+    const pants = [0x2a2d33, 0x363a42, 0x2f3f52, 0x443e38];
 
     for (let i = 0; i < this.layout.sidewalkWalkers.length; i++) {
       const lane = this.layout.sidewalkWalkers[i];
@@ -883,31 +1053,37 @@ export class PbrGameEngine {
       npc.legR.rotation.x = -Math.sin(npc.phase) * 0.55;
     }
 
-    // Tire smoke, drift skidmarks & rocket thruster smoke trail
+    // Tire smoke, drift skidmarks & realistic billowing rocket exhaust + fire puffs
     this.smokeTimer += dtSec;
-    if (this.mode === 'van' && this.smokeTimer > 0.045) {
+    if (this.mode === 'van' && this.smokeTimer > 0.04) {
       this.smokeTimer = 0;
       const rearX = this.px - nFwdX * 2.8;
       const rearZ = this.pz - nFwdZ * 2.8;
       if (isDrifting) {
         this.particles.spawnSkid(rearX - nRightX * 1.1, rearZ - nRightZ * 1.1, -this.headingRad);
         this.particles.spawnSkid(rearX + nRightX * 1.1, rearZ + nRightZ * 1.1, -this.headingRad);
-        this.particles.spawnSmoke(rearX, 0.35, rearZ, 0xf1f5f9, 1.75);
+        this.particles.spawnSmoke(rearX - nRightX * 0.9, 0.35, rearZ - nRightZ * 0.9, 0xd4d2cc, 1.8, 0.52, 2.2, 0.9);
+        this.particles.spawnSmoke(rearX + nRightX * 0.9, 0.35, rearZ + nRightZ * 0.9, 0xcac8c2, 1.8, 0.52, 2.2, 0.9);
       }
       if (isVanBoost) {
-        this.particles.spawnSmoke(rearX, this.py + 2.6, rearZ, 0xffaa44, 2.1);
+        this.particles.spawnFirePuff(rearX - nFwdX * 0.5, this.py + 2.8, rearZ - nFwdZ * 0.5, 1.35);
+        this.particles.spawnSmoke(rearX - nFwdX * 1.6, this.py + 2.85, rearZ - nFwdZ * 1.6, 0xd6d4ce, 2.3, 0.62, 2.8, 1.15);
+        if (Math.random() > 0.5) {
+          this.particles.spawnSparks(rearX - nFwdX * 0.9, this.py + 2.75, rearZ - nFwdZ * 0.9, 3, 0xffd088);
+        }
       }
     }
 
     this.particles.update(dtSec);
 
-    // Move shadow sun & sky cleanly with player + scroll Grand Falls waterfall!
+    // Move shadow sun, sky, & drifting clouds cleanly with player + scroll Grand Falls waterfall!
     if (this.waterfallTex) {
       this.waterfallTex.offset.y += realDtSec * 0.55;
     }
-    this.skyMesh.position.set(this.px, 0, this.pz);
-    this.sunDisc.position.set(this.px + 180, this.era === '2026' ? 92 : 210, this.pz + 680);
-    this.sunLight.position.set(this.px + 140, this.era === '2026' ? 95 : 165, this.pz + 240);
+    this.sky.position.set(this.px, 0, this.pz);
+    this.cloudGroup.position.set(this.px, 0, this.pz);
+    this.cloudGroup.rotation.y += realDtSec * 0.004;
+    this.sunLight.position.set(this.px + this.sunVec.x * 260, Math.max(85, this.sunVec.y * 260), this.pz + this.sunVec.z * 260);
     this.sunLight.target.position.set(this.px, 0, this.pz);
 
     // Update hero player rig & live suspension

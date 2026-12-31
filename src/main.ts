@@ -54,7 +54,7 @@ function buildGameShell(app: HTMLElement): void {
 
         <div class="arcade-meta-strip">
           <span class="arcade-chip street" id="street-label">Main St</span>
-          <span class="arcade-chip era-chip" id="era-chip">2026 SUNSET</span>
+          <span class="arcade-chip era-chip" id="era-chip">2026 DAYLIGHT</span>
         </div>
 
         <div class="arcade-meta-strip">
@@ -69,7 +69,7 @@ function buildGameShell(app: HTMLElement): void {
         </div>
 
         <div class="hud-controls-row">
-          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 Pre-Tornado vs 2026 Sunset (T)">
+          <button type="button" class="arcade-btn era-btn is-2026" id="era-toggle-btn" title="Switch 2010 Pre-Tornado vs 2026 Daylight (T)">
             ${getUiIconSvg('clock')}
             <span id="era-toggle-text">2026</span>
             <span class="kbd">T</span>
@@ -288,7 +288,7 @@ function initApp(): void {
   const applyEraUI = (): void => {
     const is2010 = currentEra === '2010';
     eraChip.classList.toggle('era-2010', is2010);
-    eraChip.textContent = is2010 ? '2010 PRE-TORNADO' : '2026 SUNSET';
+    eraChip.textContent = is2010 ? '2010 PRE-TORNADO' : '2026 DAYLIGHT';
     eraToggleBtn.classList.toggle('is-2010', is2010);
     eraToggleBtn.classList.toggle('is-2026', !is2010);
     eraToggleText.textContent = is2010 ? '2010' : '2026';

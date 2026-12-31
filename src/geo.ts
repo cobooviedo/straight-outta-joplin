@@ -1,8 +1,11 @@
-import { JOPLIN_BOUNDS } from './constants';
+import { JOPLIN_BOUNDS, SPAWN_LOCATION } from './constants';
 import type { LatLngLiteral } from './types';
 
 const EARTH_RADIUS_METERS = 6371000;
 const METERS_PER_MILE = 1609.344;
+const METERS_PER_DEG_LAT = 111320;
+const COS_ORIGIN_LAT = Math.cos((SPAWN_LOCATION.lat * Math.PI) / 180);
+const METERS_PER_DEG_LNG = METERS_PER_DEG_LAT * COS_ORIGIN_LAT;
 
 export function toRadians(deg: number): number {
   return (deg * Math.PI) / 180;
@@ -11,13 +14,6 @@ export function toRadians(deg: number): number {
 export function normalizeHeading(heading: number): number {
   const mod = heading % 360;
   return mod < 0 ? mod + 360 : mod;
-}
-
-export function smallestAngleDiff(targetDeg: number, currentDeg: number): number {
-  let diff = normalizeHeading(targetDeg) - normalizeHeading(currentDeg);
-  if (diff > 180) diff -= 360;
-  if (diff < -180) diff += 360;
-  return diff;
 }
 
 export function haversineMeters(a: LatLngLiteral, b: LatLngLiteral): number {
@@ -33,6 +29,24 @@ export function haversineMeters(a: LatLngLiteral, b: LatLngLiteral): number {
 
 export function metersToMiles(meters: number): number {
   return meters / METERS_PER_MILE;
+}
+
+/**
+ * Tangent-plane conversion anchored at Downtown Joplin (4th & Main).
+ * +X = East, -Z = North (+Z = South) matching Three.js right-handed space.
+ */
+export function latLngToWorld(lat: number, lng: number): { x: number; z: number } {
+  return {
+    x: (lng - SPAWN_LOCATION.lng) * METERS_PER_DEG_LNG,
+    z: (SPAWN_LOCATION.lat - lat) * METERS_PER_DEG_LAT,
+  };
+}
+
+export function worldToLatLng(x: number, z: number): LatLngLiteral {
+  return {
+    lat: SPAWN_LOCATION.lat - z / METERS_PER_DEG_LAT,
+    lng: SPAWN_LOCATION.lng + x / METERS_PER_DEG_LNG,
+  };
 }
 
 export function isWithinJoplinBounds(pos: LatLngLiteral): boolean {
@@ -51,20 +65,13 @@ export function clampToJoplinBounds(pos: LatLngLiteral): LatLngLiteral {
   };
 }
 
-export function parseYearMonth(ym: string | null): number | null {
-  if (!ym) return null;
-  const match = /^(\d{4})-(\d{2})$/.exec(ym.trim());
-  if (!match) return null;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) {
-    return null;
-  }
-  return year * 12 + (month - 1);
-}
-
-export function formatDateToYearMonth(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
+export function getJoplinWorldBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } {
+  const nw = latLngToWorld(JOPLIN_BOUNDS.north, JOPLIN_BOUNDS.west);
+  const se = latLngToWorld(JOPLIN_BOUNDS.south, JOPLIN_BOUNDS.east);
+  return {
+    minX: Math.min(nw.x, se.x),
+    maxX: Math.max(nw.x, se.x),
+    minZ: Math.min(nw.z, se.z),
+    maxZ: Math.max(nw.z, se.z),
+  };
 }

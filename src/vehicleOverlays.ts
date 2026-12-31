@@ -1,160 +1,9 @@
 import type { TraversalModeId } from './types';
 
 /**
- * Clean cel-shaded graphic-novel SVG filters (Crazy Taxi / Jet Set Radio vibe).
- * Designed to keep skies naturally blue and asphalt clean — ZERO murky red/brown splotches.
+ * Clean First-Person procedural SVG overlays (zero SVG color-inversion filters!).
+ * Displayed when CameraMode === 'first-person'.
  */
-export function createCartoonFilterDefs(): string {
-  return `
-  <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
-    <defs>
-      <!-- Cartoon Classic: bright vibrant cel look with gentle ink-edge crispness -->
-      <filter id="filter-cartoon-classic" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
-        <!-- Vibrance + tiny sunny warmth without muddying blues -->
-        <feColorMatrix
-          type="matrix"
-          in="SourceGraphic"
-          values="
-            1.04 0.01 0    0 0.01
-            0    1.03 0.01 0 0.005
-            0    0    1.06 0 0.01
-            0    0    0    1 0"
-          result="warm"
-        />
-        <feColorMatrix type="saturate" values="1.32" in="warm" result="vibrant"/>
-        <!-- Soft luminance-only edge hint -->
-        <feGaussianBlur in="SourceGraphic" stdDeviation="0.65" result="blur"/>
-        <feConvolveMatrix
-          in="blur"
-          order="3"
-          kernelMatrix="0 -1 0 -1 4 -1 0 -1 0"
-          divisor="1"
-          bias="0"
-          preserveAlpha="true"
-          result="lap"
-        />
-        <feColorMatrix
-          type="matrix"
-          in="lap"
-          values="
-            0.299 0.587 0.114 0 0
-            0.299 0.587 0.114 0 0
-            0.299 0.587 0.114 0 0
-            0     0     0     1 0"
-          result="edgeLuma"
-        />
-        <!-- Clamp gently so flat skies stay 100% spotless white in the multiply mask -->
-        <feComponentTransfer in="edgeLuma" result="edgeSoft">
-          <feFuncR type="linear" slope="-1.35" intercept="1.08"/>
-          <feFuncG type="linear" slope="-1.35" intercept="1.08"/>
-          <feFuncB type="linear" slope="-1.35" intercept="1.08"/>
-        </feComponentTransfer>
-        <feComponentTransfer in="edgeSoft" result="edgeClamp">
-          <feFuncR type="table" tableValues="0.58 0.72 0.90 1 1 1"/>
-          <feFuncG type="table" tableValues="0.58 0.72 0.90 1 1 1"/>
-          <feFuncB type="table" tableValues="0.62 0.76 0.92 1 1 1"/>
-        </feComponentTransfer>
-        <feBlend mode="multiply" in="vibrant" in2="edgeClamp"/>
-      </filter>
-
-      <!-- Heavy Comic Ink: crisp dark outlines + clean 8-step cel shading -->
-      <filter id="filter-heavy-comic" color-interpolation-filters="sRGB" x="0%" y="0%" width="100%" height="100%">
-        <feColorMatrix type="saturate" values="1.48" in="SourceGraphic" result="sat"/>
-        <!-- Smooth 8-step tonal quantization preserves hues cleanly -->
-        <feComponentTransfer in="sat" result="cel">
-          <feFuncR type="table" tableValues="0.04 0.15 0.28 0.42 0.56 0.70 0.85 1"/>
-          <feFuncG type="table" tableValues="0.04 0.15 0.28 0.42 0.56 0.70 0.85 1"/>
-          <feFuncB type="table" tableValues="0.05 0.17 0.30 0.44 0.58 0.72 0.86 1"/>
-        </feComponentTransfer>
-        <!-- Crisp luminance ink lines (never turns sky dark) -->
-        <feGaussianBlur in="SourceGraphic" stdDeviation="0.5" result="blur"/>
-        <feConvolveMatrix
-          in="blur"
-          order="3"
-          kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1"
-          preserveAlpha="true"
-          result="lap"
-        />
-        <feColorMatrix
-          type="matrix"
-          in="lap"
-          values="
-            0.299 0.587 0.114 0 0
-            0.299 0.587 0.114 0 0
-            0.299 0.587 0.114 0 0
-            0     0     0     1 0"
-          result="edgeLuma"
-        />
-        <feComponentTransfer in="edgeLuma" result="inkInv">
-          <feFuncR type="linear" slope="-2.4" intercept="1.24"/>
-          <feFuncG type="linear" slope="-2.4" intercept="1.24"/>
-          <feFuncB type="linear" slope="-2.4" intercept="1.24"/>
-        </feComponentTransfer>
-        <feComponentTransfer in="inkInv" result="inkCrisp">
-          <feFuncR type="table" tableValues="0.14 0.38 0.88 1 1 1"/>
-          <feFuncG type="table" tableValues="0.14 0.38 0.88 1 1 1"/>
-          <feFuncB type="table" tableValues="0.18 0.42 0.90 1 1 1"/>
-        </feComponentTransfer>
-        <feBlend mode="multiply" in="cel" in2="inkCrisp"/>
-      </filter>
-    </defs>
-  </svg>`;
-}
-
-export function getModeIconSvg(mode: TraversalModeId): string {
-  switch (mode) {
-    case 'walk':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <circle cx="13" cy="4.5" r="2.2" fill="currentColor"/>
-        <path d="M9.5 10.5l2.8-2 2.4 2.2 2.8 1.2M12.3 8.5l-1 5.2 3.4 2.8 1.2 4.5M11.3 13.7l-3.1 4.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      </svg>`;
-    case 'scooter':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <circle cx="6.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" fill="none"/>
-        <circle cx="18.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" fill="none"/>
-        <path d="M8.8 18.5h7.4L14.2 6.5h-2.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      </svg>`;
-    case 'bike':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <circle cx="5.5" cy="17" r="3.4" stroke="currentColor" stroke-width="2" fill="none"/>
-        <circle cx="18.5" cy="17" r="3.4" stroke="currentColor" stroke-width="2" fill="none"/>
-        <path d="M5.5 17l4.6-6.5h5.2L18.5 17M10.1 10.5l2.6 6.5H5.5M15.3 10.5l-1.5-3.5h-2.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-      </svg>`;
-    case 'van':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
-        <path d="M3 16V9.5c0-1.4 1.1-2.5 2.5-2.5h9.2l4.1 4.2c.8.8 1.2 1.8 1.2 2.9V16H3z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/>
-        <path d="M13 4.5l4.8 1.2-3.3 2.5z" fill="currentColor"/>
-        <circle cx="7.5" cy="17" r="2" fill="currentColor"/>
-        <circle cx="16.5" cy="17" r="2" fill="currentColor"/>
-      </svg>`;
-  }
-}
-
-export function getUiIconSvg(
-  name: 'map' | 'clock' | 'filter' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset',
-): string {
-  switch (name) {
-    case 'map':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linejoin="round"/></svg>`;
-    case 'clock':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 7v5.2l3.8 2.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>`;
-    case 'filter':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><circle cx="9.5" cy="10" r="5" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="14.5" cy="10" r="5" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="14.8" r="5" stroke="currentColor" stroke-width="2" fill="none"/></svg>`;
-    case 'sound-on':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 9.5h4l5-4v13l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none"/></svg>`;
-    case 'sound-off':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 9.5h4l5-4v13l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
-    case 'star':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.8-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor" stroke="#111" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
-    case 'compass':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor"/></svg>`;
-    case 'rocket':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M12 3c3.5 3.5 4.5 7.5 4.5 11.5h-9C7.5 10.5 8.5 6.5 12 3z" fill="currentColor"/><path d="M7.5 12.5l-3 3.5h3M16.5 12.5l3 3.5h-3M10 16l2 5 2-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>`;
-    case 'reset':
-      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 12a8 8 0 102.3-5.6L4 8.7M4 4v4.7h4.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
-  }
-}
-
 export function getVehicleOverlaySvg(mode: TraversalModeId): string {
   switch (mode) {
     case 'walk':
@@ -248,7 +97,6 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
 
     case 'van':
       return `<div class="van-cockpit">
-        <!-- Top Roof Header & Tinted Sun-Visor Strip (edge-to-edge) -->
         <div class="van-roof-header">
           <div class="van-visor-strip"></div>
           <div class="van-mirror-mount">
@@ -258,18 +106,15 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
               <rect x="68" y="24" width="144" height="28" rx="9" fill="#0f172a"/>
               <line x1="84" y1="30" x2="122" y2="48" stroke="rgba(0,245,212,0.35)" stroke-width="6" stroke-linecap="round"/>
               <line x1="112" y1="28" x2="138" y2="48" stroke="rgba(255,190,11,0.28)" stroke-width="4" stroke-linecap="round"/>
-              <!-- Swaying fuzzy dice + daisy air freshener -->
               <g class="van-hanger" transform="translate(140 58)">
                 <line x1="0" y1="0" x2="-14" y2="44" stroke="#111111" stroke-width="3"/>
                 <line x1="0" y1="0" x2="16" y2="54" stroke="#111111" stroke-width="3"/>
-                <!-- Fuzzy Pink Die -->
                 <g transform="translate(-26 42) rotate(-10)">
                   <rect x="-15" y="-15" width="30" height="30" rx="7" fill="#ff006e" stroke="#111111" stroke-width="4"/>
                   <circle cx="-6" cy="-6" r="3" fill="#fffdf5"/>
                   <circle cx="6" cy="6" r="3" fill="#fffdf5"/>
                   <circle cx="0" cy="0" r="3" fill="#fffdf5"/>
                 </g>
-                <!-- Daisy Air Freshener -->
                 <g transform="translate(18 68)">
                   <circle cx="0" cy="-12" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
                   <circle cx="11" cy="-3.5" r="7.5" fill="#ffffff" stroke="#111111" stroke-width="3"/>
@@ -283,19 +128,15 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
           </div>
         </div>
 
-        <!-- Full-height Left & Right A-Pillars anchored cleanly to viewport corners -->
         <svg class="van-pillar van-pillar-left" viewBox="0 0 110 1000" preserveAspectRatio="none" aria-hidden="true">
           <path d="M0 0 L42 0 L108 1000 L0 1000 Z" fill="#1e2230" stroke="#09090b" stroke-width="6"/>
           <path d="M22 0 L34 0 L92 1000 L76 1000 Z" fill="#32384f" opacity="0.65"/>
-          <path d="M0 190 L52 190" stroke="#ffbe0b" stroke-width="5" opacity="0.45"/>
         </svg>
         <svg class="van-pillar van-pillar-right" viewBox="0 0 110 1000" preserveAspectRatio="none" aria-hidden="true">
           <path d="M68 0 L110 0 L110 1000 L2 1000 Z" fill="#1e2230" stroke="#09090b" stroke-width="6"/>
           <path d="M76 0 L88 0 L34 1000 L18 1000 Z" fill="#32384f" opacity="0.65"/>
-          <path d="M58 190 L110 190" stroke="#00f5d4" stroke-width="5" opacity="0.45"/>
         </svg>
 
-        <!-- Low-Profile Bottom Dashboard + Silver Rocket Nosecone (70%+ open windshield!) -->
         <div class="van-dash-wrap">
           <svg class="van-dash-svg" viewBox="0 0 1600 340" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
             <defs>
@@ -321,14 +162,11 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
             </defs>
 
             <g class="van-bounce-group">
-              <!-- Silver Rocket Nosecone jutting over the low hood -->
               <g class="van-rocket-nose">
                 <path d="M565 186 C680 144 920 144 1035 186 L1068 220 L532 220 Z" fill="#ff006e" stroke="#111111" stroke-width="7"/>
                 <path d="M598 186 C695 156 905 156 1002 186" fill="none" stroke="#ffbe0b" stroke-width="8"/>
-                <!-- Rocket fins -->
                 <polygon points="732,174 684,186 708,118 756,144" fill="#ff006e" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
                 <polygon points="868,174 916,186 892,118 844,144" fill="#ff006e" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
-                <!-- Silver nose fuselage -->
                 <path d="M735 178 C742 108 768 58 800 18 C832 58 858 108 865 178 Z" fill="url(#rocketSilver)" stroke="#111111" stroke-width="7" stroke-linejoin="round"/>
                 <path d="M750 144 Q800 130 850 144" fill="none" stroke="#ff006e" stroke-width="13"/>
                 <path d="M768 100 Q800 90 832 100" fill="none" stroke="#ffbe0b" stroke-width="10"/>
@@ -338,14 +176,12 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
                 <circle cx="800" cy="4" r="5" fill="#ffbe0b" stroke="#111111" stroke-width="3"/>
               </g>
 
-              <!-- Low Tie-Dye Dash Hull (spans edge-to-edge) -->
               <path d="M-20 212 C340 166 1260 166 1620 212 L1620 350 L-20 350 Z" fill="#181b28" stroke="#09090b" stroke-width="8"/>
               <path d="M-20 226 C340 182 1260 182 1620 226 L1620 350 L-20 350 Z" fill="url(#tieDye1)" stroke="#111111" stroke-width="7"/>
               <path d="M-20 226 C340 182 1260 182 1620 226 L1620 350 L-20 350 Z" fill="url(#tieDye2)" opacity="0.65"/>
               <path d="M-10 250 Q260 212 520 242 T1060 236 T1610 246" fill="none" stroke="#ffbe0b" stroke-width="7" opacity="0.85"/>
               <path d="M-10 274 Q320 302 640 258 T1260 272 T1610 262" fill="none" stroke="#00f5d4" stroke-width="5" opacity="0.82"/>
 
-              <!-- Peace Sign Emblem (center dash) -->
               <g transform="translate(800 256)">
                 <circle cx="0" cy="0" r="32" fill="#ffbe0b" stroke="#111111" stroke-width="6"/>
                 <line x1="0" y1="-30" x2="0" y2="30" stroke="#111111" stroke-width="6"/>
@@ -353,14 +189,12 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
                 <line x1="0" y1="2" x2="22" y2="22" stroke="#111111" stroke-width="6"/>
               </g>
 
-              <!-- Route 66 Sticker (right-of-center) -->
               <g transform="translate(1032 252) rotate(-7)">
                 <path d="M-22 -20 h44 v26 l-22 18 l-22 -18 z" fill="#ffffff" stroke="#111111" stroke-width="4.5"/>
                 <text x="0" y="-5" text-anchor="middle" font-family="Arial Black, sans-serif" font-size="10" fill="#111111">US</text>
                 <text x="0" y="12" text-anchor="middle" font-family="Impact, sans-serif" font-size="18" fill="#ff006e">66</text>
               </g>
 
-              <!-- Lava Lamp glow ornament (right dash) -->
               <g transform="translate(1152 222)">
                 <rect x="-15" y="10" width="30" height="20" rx="5" fill="#1e293b" stroke="#111111" stroke-width="4"/>
                 <path d="M-11 10 L-6 -44 L6 -44 L11 10 Z" fill="#8338ec" stroke="#111111" stroke-width="4.5"/>
@@ -369,15 +203,12 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
                 <polygon points="-8,-44 8,-44 4,-54 -4,-54" fill="#1e293b" stroke="#111111" stroke-width="3.5"/>
               </g>
 
-              <!-- Left Analog Speedometer + Steering Wheel (clear of bottom docks!) -->
               <g transform="translate(470 264)">
-                <!-- Analog dial -->
                 <circle cx="0" cy="-64" r="36" fill="#0f172a" stroke="#111111" stroke-width="6"/>
                 <circle cx="0" cy="-64" r="28" fill="#1e293b" stroke="#00f5d4" stroke-width="2.5"/>
                 <path d="M-19 -54 A22 22 0 1 1 19 -54" fill="none" stroke="#ffbe0b" stroke-width="4" stroke-dasharray="5 4"/>
                 <line class="van-speed-needle" x1="0" y1="-64" x2="0" y2="-86" stroke="#ff006e" stroke-width="4.5" stroke-linecap="round"/>
                 <circle cx="0" cy="-64" r="5.5" fill="#ffbe0b"/>
-                <!-- Rotating Wheel -->
                 <g class="van-wheel">
                   <circle cx="0" cy="40" r="88" fill="none" stroke="#111111" stroke-width="26"/>
                   <circle cx="0" cy="40" r="88" fill="none" stroke="#fb5607" stroke-width="14"/>
@@ -392,5 +223,61 @@ export function getVehicleOverlaySvg(mode: TraversalModeId): string {
           </svg>
         </div>
       </div>`;
+  }
+}
+
+export function getModeIconSvg(mode: TraversalModeId): string {
+  switch (mode) {
+    case 'walk':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
+        <circle cx="13" cy="4.5" r="2.2" fill="currentColor"/>
+        <path d="M9.5 10.5l2.8-2 2.4 2.2 2.8 1.2M12.3 8.5l-1 5.2 3.4 2.8 1.2 4.5M11.3 13.7l-3.1 4.6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>`;
+    case 'scooter':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
+        <circle cx="6.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" fill="none"/>
+        <circle cx="18.5" cy="18.5" r="2.3" stroke="currentColor" stroke-width="2" fill="none"/>
+        <path d="M8.8 18.5h7.4L14.2 6.5h-2.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>`;
+    case 'bike':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
+        <circle cx="5.5" cy="17" r="3.4" stroke="currentColor" stroke-width="2" fill="none"/>
+        <circle cx="18.5" cy="17" r="3.4" stroke="currentColor" stroke-width="2" fill="none"/>
+        <path d="M5.5 17l4.6-6.5h5.2L18.5 17M10.1 10.5l2.6 6.5H5.5M15.3 10.5l-1.5-3.5h-2.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg>`;
+    case 'van':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true">
+        <path d="M3 16V9.5c0-1.4 1.1-2.5 2.5-2.5h9.2l4.1 4.2c.8.8 1.2 1.8 1.2 2.9V16H3z" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/>
+        <path d="M13 4.5l4.8 1.2-3.3 2.5z" fill="currentColor"/>
+        <circle cx="7.5" cy="17" r="2" fill="currentColor"/>
+        <circle cx="16.5" cy="17" r="2" fill="currentColor"/>
+      </svg>`;
+  }
+}
+
+export function getUiIconSvg(
+  name: 'map' | 'clock' | 'filter' | 'sound-on' | 'sound-off' | 'star' | 'compass' | 'rocket' | 'reset' | 'cam',
+): string {
+  switch (name) {
+    case 'map':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14" stroke="currentColor" stroke-width="2.1" fill="none" stroke-linejoin="round"/></svg>`;
+    case 'clock':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M12 7v5.2l3.8 2.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>`;
+    case 'filter':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M7 10h2M11 10h2M15 10h2M7 14h2M11 14h2M15 14h2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+    case 'sound-on':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 9.5h4l5-4v13l-5-4H4z" fill="currentColor"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" fill="none"/></svg>`;
+    case 'sound-off':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 9.5h4l5-4v13l-5-4H4z" fill="currentColor"/><path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+    case 'star':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M12 3l2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.8-5.4 2.8 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor" stroke="#111" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+    case 'compass':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2.2" fill="none"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor"/></svg>`;
+    case 'rocket':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M12 3c3.5 3.5 4.5 7.5 4.5 11.5h-9C7.5 10.5 8.5 6.5 12 3z" fill="currentColor"/><path d="M7.5 12.5l-3 3.5h3M16.5 12.5l3 3.5h-3M10 16l2 5 2-5" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>`;
+    case 'reset':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><path d="M4 12a8 8 0 102.3-5.6L4 8.7M4 4v4.7h4.7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>`;
+    case 'cam':
+      return `<svg viewBox="0 0 24 24" class="icon-svg" aria-hidden="true"><rect x="3" y="7" width="13" height="10" rx="2" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 10l5-3v10l-5-3z" fill="currentColor"/></svg>`;
   }
 }

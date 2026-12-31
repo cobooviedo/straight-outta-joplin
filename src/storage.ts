@@ -1,12 +1,13 @@
-import type { EraMode, FilterMode, PlayerProgress, TraversalModeId } from './types';
+import type { CameraMode, EraMode, PlayerProgress, RenderQualityMode, TraversalModeId } from './types';
 
-const STORAGE_KEY = 'straight-outta-joplin:progress:v1';
+const STORAGE_KEY = 'straight-outta-joplin:progress:v2';
 
 const DEFAULT_PROGRESS: PlayerProgress = {
   milesTraveled: 0,
   visitedLandmarkIds: [],
   preferredEra: '2026',
-  preferredFilter: 'cartoon',
+  preferredQuality: 'ps1-320',
+  preferredCamera: 'third-person',
   preferredMode: 'van',
   muted: false,
 };
@@ -15,8 +16,12 @@ function isEra(v: unknown): v is EraMode {
   return v === '2010' || v === '2026';
 }
 
-function isFilter(v: unknown): v is FilterMode {
-  return v === 'cartoon' || v === 'ink' || v === 'raw';
+function isQuality(v: unknown): v is RenderQualityMode {
+  return v === 'ps1-320' || v === 'ps1-480' || v === 'hd';
+}
+
+function isCamera(v: unknown): v is CameraMode {
+  return v === 'first-person' || v === 'third-person';
 }
 
 function isMode(v: unknown): v is TraversalModeId {
@@ -37,7 +42,8 @@ export function loadProgress(): PlayerProgress {
         ? parsed.visitedLandmarkIds.filter((id): id is string => typeof id === 'string')
         : [],
       preferredEra: isEra(parsed.preferredEra) ? parsed.preferredEra : DEFAULT_PROGRESS.preferredEra,
-      preferredFilter: isFilter(parsed.preferredFilter) ? parsed.preferredFilter : DEFAULT_PROGRESS.preferredFilter,
+      preferredQuality: isQuality(parsed.preferredQuality) ? parsed.preferredQuality : DEFAULT_PROGRESS.preferredQuality,
+      preferredCamera: isCamera(parsed.preferredCamera) ? parsed.preferredCamera : DEFAULT_PROGRESS.preferredCamera,
       preferredMode: isMode(parsed.preferredMode) ? parsed.preferredMode : DEFAULT_PROGRESS.preferredMode,
       muted: typeof parsed.muted === 'boolean' ? parsed.muted : false,
     };
@@ -59,7 +65,8 @@ export function resetProgress(keepPrefs: PlayerProgress): PlayerProgress {
     milesTraveled: 0,
     visitedLandmarkIds: [],
     preferredEra: keepPrefs.preferredEra,
-    preferredFilter: keepPrefs.preferredFilter,
+    preferredQuality: keepPrefs.preferredQuality,
+    preferredCamera: keepPrefs.preferredCamera,
     preferredMode: keepPrefs.preferredMode,
     muted: keepPrefs.muted,
   };

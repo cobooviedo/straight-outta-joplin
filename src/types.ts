@@ -1,6 +1,8 @@
 export type EraMode = '2010' | '2026';
 
-export type FilterMode = 'cartoon' | 'ink' | 'raw';
+export type RenderQualityMode = 'ps1-320' | 'ps1-480' | 'hd';
+
+export type CameraMode = 'first-person' | 'third-person';
 
 export type TraversalModeId = 'walk' | 'scooter' | 'bike' | 'van';
 
@@ -26,36 +28,40 @@ export interface TraversalModeConfig {
   key: '1' | '2' | '3' | '4';
   label: string;
   shortLabel: string;
-  stepIntervalMs: number;
-  boostIntervalMs: number;
-  chainHops: number;
-  boostChainHops: number;
-  turnSpeedDegPerSec: number;
-  defaultPitch: number;
-  baseFovZoom: number;
-  boostFovZoom: number;
+  maxSpeed: number; // meters per second
+  boostMaxSpeed: number;
+  reverseSpeed: number;
+  acceleration: number; // m/s^2
+  deceleration: number;
+  turnRate: number; // rad/s
+  driftGrip: number; // lateral friction
+  jumpVelocity: number;
+  eyeHeight: number;
   accentColor: string;
-  hint: string;
-}
-
-export interface PanoState {
-  panoId: string;
-  lat: number;
-  lng: number;
-  heading: number;
-  pitch: number;
-  captureDate: string | null; // YYYY-MM
-  hasPre2011: boolean;
-  post2011OnlyIn2010Mode: boolean;
-  description: string;
-  linksCount: number;
 }
 
 export interface PlayerProgress {
   milesTraveled: number;
   visitedLandmarkIds: string[];
   preferredEra: EraMode;
-  preferredFilter: FilterMode;
+  preferredQuality: RenderQualityMode;
+  preferredCamera: CameraMode;
   preferredMode: TraversalModeId;
   muted: boolean;
+}
+
+export interface WorldHudState {
+  lat: number;
+  lng: number;
+  headingDeg: number;
+  speedMph: number;
+  isMoving: boolean;
+  isBoosting: boolean;
+  isDrifting: boolean;
+  isAirborne: boolean;
+  nitro: number; // 0..100
+  steerNormalized: number; // -1..1
+  streetName: string;
+  osmChunksLoaded: number;
+  usingOsmHere: boolean;
 }

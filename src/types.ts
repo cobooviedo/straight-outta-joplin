@@ -58,7 +58,5 @@ export interface GameHudState {
   isSlowMo: boolean;
   nitro: number; // 0..100
   streetName: string;
-  captureDate: string; // YYYY-MM from Street View metadata
-  isPost2011Fallback: boolean;
   osmLoaded: boolean;
 }

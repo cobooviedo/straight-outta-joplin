@@ -16,11 +16,6 @@ export function normalizeHeading(heading: number): number {
   return mod < 0 ? mod + 360 : mod;
 }
 
-export function angularDiffDeg(a: number, b: number): number {
-  const diff = Math.abs(normalizeHeading(a) - normalizeHeading(b));
-  return diff > 180 ? 360 - diff : diff;
-}
-
 export function haversineMeters(a: LatLngLiteral, b: LatLngLiteral): number {
   const dLat = toRadians(b.lat - a.lat);
   const dLng = toRadians(b.lng - a.lng);

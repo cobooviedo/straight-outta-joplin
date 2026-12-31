@@ -58,10 +58,9 @@ function buildGameShell(app: HTMLElement): void {
 
   app.innerHTML = `
     <div class="game-shell" id="game-shell">
-      <!-- Dual-buffer Street View hyperlapse layers (zero inverted/cartoon filters!) -->
-      <div class="sv-viewport" id="sv-viewport">
-        <div class="sv-layer sv-active" id="sv-layer-a"></div>
-        <div class="sv-layer sv-standby" id="sv-layer-b"></div>
+      <!-- Single steady Street View layer (zero filters, zero opacity fade-out flashes) -->
+      <div class="sv-viewport" id="streetview-root">
+        <div class="sv-layer" id="sv-layer-a"></div>
       </div>
 
       <!-- Transparent 60 FPS Three.js 3D Vehicle + Particles overlay -->
@@ -203,9 +202,8 @@ async function initApp(): Promise<void> {
 
   buildGameShell(app);
 
-  const svViewport = document.getElementById('sv-viewport') as HTMLElement;
+  const svViewport = document.getElementById('streetview-root') as HTMLElement;
   const svLayerA = document.getElementById('sv-layer-a') as HTMLElement;
-  const svLayerB = document.getElementById('sv-layer-b') as HTMLElement;
   const vehicleRoot = document.getElementById('vehicle-3d-root') as HTMLElement;
   const warpFlash = document.getElementById('warp-flash') as HTMLElement;
   const burstCanvasEl = document.getElementById('burst-canvas') as HTMLCanvasElement;
@@ -274,7 +272,6 @@ async function initApp(): Promise<void> {
   const svEngine = new StreetViewHyperlapseEngine(
     maps,
     svLayerA,
-    svLayerB,
     currentEra,
     currentMode,
     () => sound.playJump(),

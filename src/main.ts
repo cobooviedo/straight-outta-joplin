@@ -121,6 +121,11 @@ function buildGameShell(app: HTMLElement): void {
       </div>
 
       <!-- Bottom-right Rocket Van Controls Strip -->
+      <button type="button" class="highview-prompt hidden" id="highview-prompt" title="Toggle 2020 S Highview Ave Roof Cutaway (E)">
+        <span class="kbd">E</span>
+        <span id="highview-prompt-text">Peek Inside — 2020 S Highview Ave</span>
+      </button>
+
       <div class="hud-bottom-right">
         <div class="controls-strip">
           <button type="button" class="arcade-btn" id="drift-btn" title="Hold Space to handbrake drift">
@@ -177,6 +182,8 @@ function initApp(): void {
   const driftBtn = document.getElementById('drift-btn') as HTMLButtonElement;
   const hornBtn = document.getElementById('horn-btn') as HTMLButtonElement;
   const boostBtn = document.getElementById('boost-btn') as HTMLButtonElement;
+  const highviewPrompt = document.getElementById('highview-prompt') as HTMLButtonElement;
+  const highviewPromptText = document.getElementById('highview-prompt-text') as HTMLElement;
 
   const sound = new SoundEngine();
   const burstFx = new HudBurstCanvas(burstCanvasEl);
@@ -321,6 +328,40 @@ function initApp(): void {
     burstFx.trigger('HONK!', '#ff006e', 0.5, 0.38);
   };
 
+  const toggleHighviewCutaway = (): void => {
+    if (!engine.isNearHighview() && !engine.isCutawayActive()) return;
+    sound.unlock();
+    const active = engine.toggleHighviewCutaway();
+    sound.playTeleportWhoosh();
+    burstFx.trigger(active ? 'INSIDE!' : 'EXTERIOR!', active ? '#f472b6' : '#00f5d4', 0.5, 0.34);
+  };
+
+  highviewPrompt.addEventListener('click', toggleHighviewCutaway);
+
+  let cutawayDragging = false;
+  let lastDragX = 0;
+  let lastDragY = 0;
+  pbrRoot.addEventListener('pointerdown', (e) => {
+    if (!engine.isCutawayActive()) return;
+    cutawayDragging = true;
+    lastDragX = e.clientX;
+    lastDragY = e.clientY;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!cutawayDragging || !engine.isCutawayActive()) return;
+    const dx = e.clientX - lastDragX;
+    const dy = e.clientY - lastDragY;
+    lastDragX = e.clientX;
+    lastDragY = e.clientY;
+    engine.adjustCutawayOrbit(-dx * 0.008, dy * 0.006, 0);
+  });
+  window.addEventListener('pointerup', () => { cutawayDragging = false; });
+  pbrRoot.addEventListener('wheel', (e) => {
+    if (!engine.isCutawayActive()) return;
+    e.preventDefault();
+    engine.adjustCutawayOrbit(0, 0, e.deltaY * 0.02);
+  }, { passive: false });
+
   eraToggleBtn.addEventListener('click', toggleEra);
   camToggleBtn.addEventListener('click', toggleCamera);
   mapToggleBtn.addEventListener('click', toggleMap);
@@ -376,6 +417,8 @@ function initApp(): void {
       case 'KeyC': toggleCamera(); break;
       case 'KeyM': toggleMap(); break;
       case 'KeyH': triggerHorn(); break;
+      case 'KeyE': toggleHighviewCutaway(); break;
+      case 'Escape': if (engine.isCutawayActive()) engine.exitHighviewCutaway(); break;
       default: break;
     }
   });
@@ -439,6 +482,13 @@ function initApp(): void {
     nitroFill.style.width = `${hud.nitro.toFixed(1)}%`;
     streetLabel.textContent = hud.streetName;
     milesText.textContent = `${progress.milesTraveled.toFixed(2)} MI`;
+
+    const showPrompt = hud.nearHighview || hud.cutawayActive;
+    highviewPrompt.classList.toggle('hidden', !showPrompt);
+    highviewPrompt.classList.toggle('is-cutaway', hud.cutawayActive);
+    highviewPromptText.textContent = hud.cutawayActive
+      ? 'Return to Van • Drag / A-D to Orbit'
+      : 'Peek Inside — 2020 S Highview Ave';
 
     radarSyncTimer += dtSec;
     if (radarSyncTimer >= 0.065) {

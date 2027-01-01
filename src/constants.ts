@@ -13,6 +13,11 @@ export const SPAWN_LOCATION = {
   heading: 180,
 } as const;
 
+export const HIGHVIEW_HOUSE_ANCHOR = {
+  lat: 37.06827,
+  lng: -94.4802,
+} as const;
+
 export const LANDMARKS: Landmark[] = [
   {
     id: 'downtown-main',
@@ -90,6 +95,17 @@ export const LANDMARKS: Landmark[] = [
     heading: 90,
     color: '#9b5de5',
     radiusMeters: 265,
+  },
+  {
+    id: 'highview-2020',
+    name: '2020 S Highview Ave',
+    shortName: '2020 Highview',
+    subtitle: '2007 childhood ranch • [E] Peek',
+    lat: 37.06796,
+    lng: -94.48032,
+    heading: 22,
+    color: '#f472b6',
+    radiusMeters: 65,
   },
 ];
 

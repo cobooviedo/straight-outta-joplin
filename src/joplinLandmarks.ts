@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { latLngToWorld } from './geo';
+import { buildHighviewHouse, type HighviewHouseBuild } from './highviewHouse';
 import type { OverheadSignDef } from './joplinWorldData';
 import {
   createClayTileRoofTexture,
@@ -15,6 +16,7 @@ import type { EraMode } from './types';
 export interface LandmarkBuildResult {
   group: THREE.Group;
   waterfallTex: THREE.CanvasTexture;
+  highview: HighviewHouseBuild;
 }
 
 /**
@@ -338,5 +340,9 @@ export function buildJoplinHeroLandmarks(era: EraMode, overheadSigns: OverheadSi
     group.add(sg);
   }
 
-  return { group, waterfallTex };
+  // 9. 2020 S HIGHVIEW AVE (37.06827, -94.48020) — lived-in 2007 ranch house & interactive cutaway!
+  const highview = buildHighviewHouse();
+  group.add(highview.group);
+
+  return { group, waterfallTex, highview };
 }

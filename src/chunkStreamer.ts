@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HIGHVIEW_HOUSE_ANCHOR } from './constants';
 import { latLngToWorld } from './geo';
 import type { JoplinWorldLayout } from './joplinWorldData';
 import {
@@ -197,6 +198,7 @@ export class JoplinChunkStreamer {
     const mssu = latLngToWorld(37.0947, -94.4586);
     const cunnTower = latLngToWorld(37.0642, -94.5252);
     const grandFalls = latLngToWorld(37.0378, -94.5425);
+    const highview = latLngToWorld(HIGHVIEW_HOUSE_ANCHOR.lat, HIGHVIEW_HOUSE_ANCHOR.lng);
     this.reservedZones = [
       { x: mural.x - 36, z: mural.z + 32, r: 52 },
       { x: cityHall.x + 34, z: cityHall.z - 22, r: 46 },
@@ -204,6 +206,7 @@ export class JoplinChunkStreamer {
       { x: mssu.x, z: mssu.z - 30, r: 78 },
       { x: cunnTower.x + 92, z: cunnTower.z + 18, r: 60 },
       { x: grandFalls.x, z: grandFalls.z + 22, r: 95 },
+      { x: highview.x, z: highview.z + 4, r: 34 }, // 2020 S Highview Ave house, yard & driveway!
     ];
 
     this.clearAll();

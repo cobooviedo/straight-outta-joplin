@@ -51,4 +51,6 @@ export interface GameHudState {
   nitro: number; // 0..100
   streetName: string;
   osmLoaded: boolean;
+  nearHighview: boolean;
+  cutawayActive: boolean;
 }

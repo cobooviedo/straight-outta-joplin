@@ -7,6 +7,7 @@ import { ROCKET_VAN_CONFIG, SPAWN_LOCATION } from './constants';
 import { buildDowntownStreetClutter, buildStorefrontBuilding, createDowntownMaterials } from './downtownBuilder';
 import { getJoplinWorldBounds, latLngToWorld, normalizeHeading, worldToLatLng } from './geo';
 import { JoplinChunkStreamer } from './chunkStreamer';
+import type { HighviewHouseBuild } from './highviewHouse';
 import { buildJoplinHeroLandmarks } from './joplinLandmarks';
 import { buildJoplinWorldLayout, type JoplinWorldLayout, type StuntRampDef } from './joplinWorldData';
 import { PbrParticleSystem } from './pbrParticles';
@@ -110,6 +111,13 @@ export class PbrGameEngine {
   private groundMat: THREE.MeshStandardMaterial;
   private neonTexCache = new Map<string, THREE.CanvasTexture>();
   private waterfallTex: THREE.CanvasTexture | null = null;
+  private highview: HighviewHouseBuild | null = null;
+  private cutawayActive = false;
+  private cutawayProgress = 0; // 0 = roof on, 1 = roof lifted / dollhouse open
+  private cutawayYaw = 0.08;   // slight angle showing South front & all 6 rooms
+  private cutawayPitch = 0.92; // ~52 deg elevated dollhouse view
+  private cutawayDist = 24.5;
+  private emberTime = 0;
 
   private px = 0;
   private py = 0;
@@ -641,6 +649,8 @@ export class PbrGameEngine {
     // Hand-built iconic Joplin hero landmarks + green overhead intersection street signs!
     const heroResult = buildJoplinHeroLandmarks(this.era, this.layout.overheadSigns);
     this.waterfallTex = heroResult.waterfallTex;
+    this.highview = heroResult.highview;
+    this.colliders.push(heroResult.highview.collider);
     this.worldRoot.add(heroResult.group);
 
     // Weathered Route 66 Stunt Ramps (muted industrial steel + painted yellow hazard lip)
@@ -768,7 +778,43 @@ export class PbrGameEngine {
     this.cameraMode = cam;
   }
 
+  public isNearHighview(): boolean {
+    if (!this.highview) return false;
+    return Math.hypot(this.px - this.highview.houseCenter.x, this.pz - this.highview.houseCenter.z) < 42;
+  }
+
+  public isCutawayActive(): boolean {
+    return this.cutawayActive;
+  }
+
+  public toggleHighviewCutaway(): boolean {
+    if (!this.highview) return false;
+    if (!this.cutawayActive && !this.isNearHighview()) return false;
+    this.cutawayActive = !this.cutawayActive;
+    if (this.cutawayActive) {
+      // Gently reset view so South = bottom, Left = Girls'/Splatter, Right = Kitchen/Boy/Stove!
+      this.cutawayYaw = 0.0;
+      this.cutawayPitch = 0.96;
+      this.cutawayDist = 24.5;
+      this.vx = 0;
+      this.vz = 0;
+    }
+    return this.cutawayActive;
+  }
+
+  public exitHighviewCutaway(): void {
+    this.cutawayActive = false;
+  }
+
+  public adjustCutawayOrbit(dyaw: number, dpitch = 0, ddist = 0): void {
+    if (!this.cutawayActive) return;
+    this.cutawayYaw += dyaw;
+    this.cutawayPitch = Math.max(0.45, Math.min(1.42, this.cutawayPitch + dpitch));
+    this.cutawayDist = Math.max(14, Math.min(36, this.cutawayDist + ddist));
+  }
+
   public teleportTo(lat: number, lng: number, headingDeg?: number): void {
+    this.cutawayActive = false;
     const p = latLngToWorld(lat, lng);
     this.px = Math.max(this.worldBounds.minX, Math.min(this.worldBounds.maxX, p.x));
     this.pz = Math.max(this.worldBounds.minZ, Math.min(this.worldBounds.maxZ, p.z));
@@ -803,8 +849,34 @@ export class PbrGameEngine {
     const prevX = this.px;
     const prevZ = this.pz;
 
+    // Animate 2020 S Highview Ave roof cutaway + glowing wood-burning stove ember flicker!
+    this.emberTime += realDtSec;
+    const nearHighview = this.isNearHighview();
+    if (this.cutawayActive && !nearHighview) this.cutawayActive = false;
+
+    const orbitInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const targetCut = this.cutawayActive ? 1 : 0;
+    this.cutawayProgress += (targetCut - this.cutawayProgress) * Math.min(1, realDtSec * 5.2);
+    if (this.highview) {
+      const p = this.cutawayProgress;
+      this.highview.roofGroup.position.y = p * 14.0;
+      this.highview.roofGroup.visible = p < 0.88;
+      this.highview.emberLight.intensity = 7.5 + Math.sin(this.emberTime * 7.5) * 1.8 + Math.sin(this.emberTime * 16.3) * 0.8;
+      for (const fl of this.highview.interiorFillLights) {
+        fl.intensity = p * 12.0;
+      }
+      if (this.cutawayActive && Math.abs(orbitInput) > 0) {
+        this.cutawayYaw += orbitInput * realDtSec * 1.15;
+      }
+    }
+
+    // Freeze van steering/throttle gently while peeking inside 2020 S Highview Ave!
+    const driveInput: InputSnapshot = this.cutawayActive
+      ? { forward: false, backward: false, left: false, right: false, boost: false, space: false }
+      : input;
+
     // Arcade Nitro drain / recharge
-    const isVanBoost = input.boost && this.nitro > 2;
+    const isVanBoost = driveInput.boost && this.nitro > 2;
     if (isVanBoost) this.nitro = Math.max(0, this.nitro - realDtSec * 26);
     else this.nitro = Math.min(100, this.nitro + realDtSec * 19);
 
@@ -816,20 +888,20 @@ export class PbrGameEngine {
     let forwardSpeed = this.vx * fwdX + this.vz * fwdZ;
     let lateralSpeed = this.vx * rightX + this.vz * rightZ;
 
-    const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    const accelInput = (input.forward || isVanBoost ? 1 : 0) - (input.backward ? 1 : 0);
+    const steerInputVal = (driveInput.right ? 1 : 0) - (driveInput.left ? 1 : 0);
+    const accelInput = (driveInput.forward || isVanBoost ? 1 : 0) - (driveInput.backward ? 1 : 0);
 
     // Progressive speed-sensitive steering + heavy planted drift slip physics!
     const absSpd = Math.abs(forwardSpeed);
     const speedSens = 1 / (1 + absSpd * 0.018);
     const speedTurnFactor = Math.min(1.0, absSpd / 4.2 + 0.18) * speedSens * (forwardSpeed < -0.5 ? -1 : 1);
-    const driftTurnMul = input.space ? 1.65 : 1.0;
-    this.headingRad += steerInput * cfg.turnRate * speedTurnFactor * driftTurnMul * dtSec;
+    const driftTurnMul = driveInput.space ? 1.65 : 1.0;
+    this.headingRad += steerInputVal * cfg.turnRate * speedTurnFactor * driftTurnMul * dtSec;
 
     const topSpeed = isVanBoost ? cfg.boostMaxSpeed : cfg.maxSpeed;
-    if (input.forward || isVanBoost) {
+    if (driveInput.forward || isVanBoost) {
       forwardSpeed = Math.min(topSpeed, forwardSpeed + cfg.acceleration * (isVanBoost ? 1.92 : 0.92) * dtSec);
-    } else if (input.backward) {
+    } else if (driveInput.backward) {
       if (forwardSpeed > 1) forwardSpeed = Math.max(0, forwardSpeed - cfg.acceleration * 2.1 * dtSec);
       else forwardSpeed = Math.max(-cfg.reverseSpeed, forwardSpeed - cfg.acceleration * 0.85 * dtSec);
     } else {
@@ -840,11 +912,11 @@ export class PbrGameEngine {
 
     const isDrifting =
       this.py < 0.12 &&
-      (input.space && absSpd > 9 || (Math.abs(steerInput) > 0.12 && absSpd > 21));
+      (driveInput.space && absSpd > 9 || (Math.abs(steerInputVal) > 0.12 && absSpd > 21));
     // Lower lateral grip during drift creates authentic heavy-van tail-slide + counter-steer!
     const grip = isDrifting ? cfg.driftGrip * 0.3 : cfg.driftGrip * 1.15;
     if (isDrifting) {
-      lateralSpeed -= steerInput * absSpd * 0.42 * dtSec;
+      lateralSpeed -= steerInputVal * absSpd * 0.42 * dtSec;
     }
     lateralSpeed *= Math.max(0, 1 - grip * dtSec);
 
@@ -1015,18 +1087,30 @@ export class PbrGameEngine {
     // Update hero Rocket Hippy Van rig, live suspension & grounded contact shadow
     this.player.root.position.set(this.px, this.py, this.pz);
     this.player.root.rotation.y = -this.headingRad;
-    this.player.update(realDtSec, forwardSpeed, steerInput, accelInput, isVanBoost, isDrifting, this.py);
+    this.player.update(realDtSec, forwardSpeed, steerInputVal, accelInput, isVanBoost, isDrifting, this.py);
 
-    // Smooth spring-damped chase camera (lags slightly behind turns & pulls back on boost!)
+    // Smooth camera: angled dollhouse cutaway orbit when peeking inside 2020 S Highview Ave!
     const speedRatio = Math.min(1, Math.abs(forwardSpeed) / Math.max(1, cfg.boostMaxSpeed));
-    const targetFov = this.slowMoTimer > 0 ? 76 : isVanBoost ? 77 : 61 + speedRatio * 9;
+    const targetFov = this.cutawayActive ? 50 : this.slowMoTimer > 0 ? 76 : isVanBoost ? 77 : 61 + speedRatio * 9;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, realDtSec * 7.5);
     this.camera.updateProjectionMatrix();
 
-    if (this.cameraMode === 'chase') {
+    if (this.cutawayActive && this.highview) {
+      const c = this.highview.houseCenter;
+      const horiz = Math.cos(this.cutawayPitch) * this.cutawayDist;
+      const desiredPos = new THREE.Vector3(
+        c.x + Math.sin(this.cutawayYaw) * horiz,
+        c.y + Math.sin(this.cutawayPitch) * this.cutawayDist,
+        c.z + Math.cos(this.cutawayYaw) * horiz,
+      );
+      this.camPos.lerp(desiredPos, Math.min(1, realDtSec * 6.5));
+      this.camLook.lerp(new THREE.Vector3(c.x, c.y + 0.2, c.z), Math.min(1, realDtSec * 7.5));
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+    } else if (this.cameraMode === 'chase') {
       const dist = isVanBoost ? 11.4 : 8.8 + speedRatio * 0.9;
       const height = 3.85 + (isVanBoost ? 0.25 : 0);
-      const lateralLag = steerInput * Math.min(1, Math.abs(forwardSpeed) / 14) * (isDrifting ? 1.55 : 0.85);
+      const lateralLag = steerInputVal * Math.min(1, Math.abs(forwardSpeed) / 14) * (isDrifting ? 1.55 : 0.85);
       const desiredPos = new THREE.Vector3(
         this.px - nFwdX * dist - nRightX * lateralLag,
         this.py + height,
@@ -1094,6 +1178,8 @@ export class PbrGameEngine {
         nitro: this.nitro,
         streetName: this.streetName,
         osmLoaded: false,
+        nearHighview,
+        cutawayActive: this.cutawayActive,
       },
     };
   }
